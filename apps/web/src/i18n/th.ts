@@ -452,6 +452,31 @@ export const th = {
   WRONG_PASSWORD: 'รหัสผ่านห้องไม่ถูกต้อง',
   PASSWORD_TOO_SHORT: 'รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร',
   cheerLabel: 'เชียร์:',
+
+  // Mobile UX, QR Instant Join, Turn Notifications, Nudge & Match Highlights
+  qrBypassBadge: 'สแกน QR เข้าห้องได้ทันที ไม่ต้องกรอกรหัส',
+  tapConfirmLabel: 'แตะ 2 ครั้งเพื่อลงไพ่',
+  tapAgainToPlay: 'แตะซ้ำเพื่อลง',
+  tapToPeekHint: 'แตะไพ่เพื่อดู • แตะซ้ำเพื่อลง',
+  fullscreenLabel: 'โหมดเต็มจอ',
+  exitFullscreenLabel: 'ออกจากเต็มจอ',
+  wakeLockLabel: 'กันจอดับระหว่างเล่น',
+  turnNotifLabel: 'แจ้งเตือนเมื่อถึงตาเรา',
+  notifBlockedHint: 'เบราว์เซอร์บล็อกการแจ้งเตือน',
+  notifYourTurnTitle: 'ถึงตาคุณแล้ว! — UNO Tabletop',
+  notifYourTurnBody: 'กลับมาลงไพ่หรือจั่วไพ่ในห้อง {code}',
+  mobileMenuTitle: 'เมนูห้อง & ตั้งค่า',
+  nudgeBtn: 'สะกิด',
+  nudgeSent: 'สะกิดแล้ว!',
+  nudgedToast: '🔔 {name} สะกิดคุณให้กดพร้อม!',
+  NUDGE_COOLDOWN: 'เพิ่งสะกิดไป รอสักครู่ค่อยกดใหม่',
+  matchHighlightsTitle: 'ไฮไลต์รอบนี้',
+  hlDuration: 'เวลาแข่ง',
+  hlTurns: 'จำนวนเทิร์น',
+  hlActions: 'การ์ดพิเศษ',
+  hlBiggestHit: 'จั่วหนักสุด',
+  hlComeback: 'คัมแบ็กจาก',
+  hlCardsUnit: '{count} ใบ',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

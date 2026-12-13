@@ -489,6 +489,7 @@ describe('UNO engine rules', () => {
       code: 'CLAMP1',
       status: 'lobby',
       passwordHash: 'salt:hash',
+      inviteToken: 'tok1234567890abcd',
       rules,
       players: base.players,
       spectators: [
@@ -503,8 +504,50 @@ describe('UNO engine rules', () => {
     };
     const view = sanitizeRoomForViewer(room, 'p1');
     expect(view.hasPassword).toBe(true);
+    expect(view.inviteToken).toBe('tok1234567890abcd');
     expect(view.cheerCounts['p1']).toBe(2);
     expect(view.players[0].ready).toBe(true);
     expect(view.players[1].ready).toBe(false);
+  });
+
+  it('computes matchHighlights on finished game including biggestDrawHit & actionCardsPlayed', () => {
+    const players = makePlayers(2);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, stackDraw2: true };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [card('d2_a', 'red', 'draw2'), card('r1', 'red', '1')];
+    base.players[1].hand = [card('d2_b', 'blue', 'draw2'), card('b1', 'blue', '1')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+
+    const r1 = playCard(base.players, base.game, rules, 'p1', 'd2_a');
+    const r2 = playCard(r1.players, r1.game, rules, 'p2', 'd2_b');
+    const r3 = drawCard(r2.players, r2.game, rules, 'p1');
+    // Now p2 plays final card 'b1' (after making top blue) to finish
+    r3.players[1].hand = [card('b1', 'blue', '1')];
+    r3.game.activeColor = 'blue';
+    const rWin = playCard(r3.players, r3.game, rules, 'p2', 'b1');
+    expect(rWin.game.phase).toBe('finished');
+
+    const room: RoomState = {
+      code: 'HLIGHT',
+      status: 'finished',
+      rules,
+      players: rWin.players,
+      spectators: [],
+      game: rWin.game,
+      chat: [],
+      eventLog: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const view = sanitizeRoomForViewer(room, 'p1');
+    expect(view.game?.matchHighlights).toBeTruthy();
+    expect(view.game?.matchHighlights?.durationSec).toBeGreaterThanOrEqual(1);
+    expect(view.game?.matchHighlights?.actionCardsPlayed).toBe(2);
+    expect(view.game?.matchHighlights?.biggestDrawHit).toEqual({
+      victimName: 'Player 1',
+      count: 4,
+    });
+    expect(view.game?.matchHighlights?.totalTurns).toBe(rWin.game.turnSeq);
   });
 });

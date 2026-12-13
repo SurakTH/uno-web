@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Award, Crown, Download, RotateCcw, Trophy } from 'lucide-react';
-import type { AchievementId, MatchAward, SanitizedPlayerSeat, TargetScore } from '@uno/shared';
+import type { AchievementId, MatchAward, MatchHighlights, SanitizedPlayerSeat, TargetScore } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { downloadVictoryCard, generateVictoryCardBlob } from '../lib/victoryCard.ts';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
@@ -17,6 +17,7 @@ interface WinnerModalProps {
   matchWinnerId: string | null;
   matchWinnerTeam: 'A' | 'B' | null;
   matchAwards?: MatchAward[];
+  matchHighlights?: MatchHighlights | null;
   newlyUnlocked?: AchievementId[];
   gameMode: 'ffa' | 'team2v2';
   players: SanitizedPlayerSeat[];
@@ -48,6 +49,7 @@ export function WinnerModal({
   matchWinnerId,
   matchWinnerTeam,
   matchAwards = [],
+  matchHighlights = null,
   newlyUnlocked = [],
   gameMode,
   players,
@@ -205,6 +207,54 @@ export function WinnerModal({
                 </span>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Match Highlights Summary */}
+        {matchHighlights && (
+          <div className="mt-4 text-left">
+            <div className="mb-2 text-xs font-bold text-[#ffbe3d]">{t('matchHighlightsTitle')}</div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl border border-white/10 bg-white/5 px-2 py-2">
+                <div className="text-[10px] font-semibold text-slate-400">{t('hlDuration')}</div>
+                <div className="font-display text-sm font-black text-white tabular-nums">
+                  {Math.floor(matchHighlights.durationSec / 60)}:
+                  {String(matchHighlights.durationSec % 60).padStart(2, '0')}
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/5 px-2 py-2">
+                <div className="text-[10px] font-semibold text-slate-400">{t('hlTurns')}</div>
+                <div className="font-display text-sm font-black text-white tabular-nums">
+                  {matchHighlights.totalTurns}
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/5 px-2 py-2">
+                <div className="text-[10px] font-semibold text-slate-400">{t('hlActions')}</div>
+                <div className="font-display text-sm font-black text-[#28d4f0] tabular-nums">
+                  {matchHighlights.actionCardsPlayed}
+                </div>
+              </div>
+            </div>
+            {(matchHighlights.biggestDrawHit || matchHighlights.comebackPeak) && (
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {matchHighlights.biggestDrawHit && (
+                  <div className="rounded-xl border border-red-400/25 bg-red-500/10 px-3 py-1.5 text-xs">
+                    <span className="font-bold text-red-300">💥 {t('hlBiggestHit')}: </span>
+                    <span className="font-black text-white">
+                      {matchHighlights.biggestDrawHit.victimName} (+{matchHighlights.biggestDrawHit.count})
+                    </span>
+                  </div>
+                )}
+                {matchHighlights.comebackPeak && (
+                  <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-1.5 text-xs">
+                    <span className="font-bold text-amber-300">🔥 {t('hlComeback')}: </span>
+                    <span className="font-black text-white">
+                      {t('hlCardsUnit', { count: matchHighlights.comebackPeak.maxHand })}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

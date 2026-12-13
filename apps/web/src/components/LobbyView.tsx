@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  BellRing,
   Bot,
   Check,
   CheckCircle2,
@@ -21,7 +22,7 @@ import {
   Trophy,
   XOctagon,
 } from 'lucide-react';
-import type { BotDifficulty, HouseRules, SanitizedRoomState } from '@uno/shared';
+import type { BotDifficulty, HouseRules, NudgeBurst, SanitizedRoomState } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
@@ -44,6 +45,8 @@ interface LobbyViewProps {
   onLeaveRoom: () => Promise<void>;
   onCloseRoom: () => Promise<void>;
   onSendChat: (text: string) => Promise<void>;
+  nudge: NudgeBurst | null;
+  onNudgePlayer: (targetId: string) => Promise<void>;
 }
 
 export function LobbyView({
@@ -62,6 +65,8 @@ export function LobbyView({
   onLeaveRoom,
   onCloseRoom,
   onSendChat,
+  nudge,
+  onNudgePlayer,
 }: LobbyViewProps) {
   const { t } = useI18n();
   const [copiedMode, setCopiedMode] = useState<'code' | 'link' | null>(null);
@@ -73,6 +78,7 @@ export function LobbyView({
   const [rightTab, setRightTab] = useState<'mode' | 'rules' | 'chat'>('mode');
   const [editingName, setEditingName] = useState(room.name);
   const [forceClicks, setForceClicks] = useState(0);
+  const [nudgedIds, setNudgedIds] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
   // Local draft strings for smooth numeric typing before blur/enter commit
@@ -118,7 +124,9 @@ export function LobbyView({
     setTimeout(() => setCopiedMode(null), 1800);
   };
 
-  const inviteUrl = `${window.location.origin}/room/${room.code}`;
+  const inviteUrl = `${window.location.origin}/room/${room.code}${
+    room.inviteToken ? `?k=${encodeURIComponent(room.inviteToken)}` : ''
+  }`;
 
   const toggleRule = (
     key: keyof Pick<
@@ -248,6 +256,23 @@ export function LobbyView({
     }
   };
 
+  const handleNudge = async (targetId: string) => {
+    setError(null);
+    try {
+      await onNudgePlayer(targetId);
+      setNudgedIds((prev) => ({ ...prev, [targetId]: true }));
+      setTimeout(() => {
+        setNudgedIds((prev) => {
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
+      }, 10_000);
+    } catch (err) {
+      setError(t((err as Error).message));
+    }
+  };
+
   const ruleToggleItems = [
     ['noMercyMode', 'ruleNoMercy', 'ruleNoMercyDesc'],
     ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
@@ -278,9 +303,25 @@ export function LobbyView({
   return (
     <>
       <ArenaBackdrop activeColor="red" />
-      <main className="mx-auto max-w-6xl px-4 py-5">
+      <main className="mx-auto max-w-6xl px-3 py-4 sm:px-4 sm:py-5">
+        {/* Nudge Toast for Unready Players */}
+        {nudge && nudge.targetPlayerId === room.myPlayerId && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border-2 border-[#ffbe3d] bg-[#ffbe3d]/20 px-4 py-3 text-sm font-black text-[#ffe55c] shadow-xl">
+            <span>{t('nudgedToast', { name: nudge.fromName })}</span>
+            {!me?.ready && !isHost && (
+              <button
+                type="button"
+                onClick={() => void onToggleReady()}
+                className="shrink-0 rounded-xl bg-[#ffbe3d] px-3 py-1.5 font-display text-xs font-black text-[#0b0d12]"
+              >
+                {t('readyUpBtn')}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Compact Room Header */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-white/25 bg-[#10131e]/88 px-5 py-4 shadow-2xl backdrop-blur-xl">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-white/25 bg-[#10131e]/88 px-4 py-3.5 shadow-2xl backdrop-blur-xl sm:mb-5 sm:px-5 sm:py-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {isHost ? (
@@ -532,6 +573,21 @@ export function LobbyView({
                             <option value="medium">{t('diffMedium')}</option>
                             <option value="hard">{t('diffHard')}</option>
                           </select>
+                        )}
+                        {isHost && !player.isBot && !player.isHost && !player.ready && (
+                          <button
+                            type="button"
+                            disabled={Boolean(nudgedIds[player.id])}
+                            onClick={() => void handleNudge(player.id)}
+                            title={nudgedIds[player.id] ? t('nudgeSent') : t('nudgeBtn')}
+                            className={`rounded-lg p-1 transition-colors ${
+                              nudgedIds[player.id]
+                                ? 'text-emerald-300 opacity-75'
+                                : 'text-amber-300 hover:bg-amber-500/20'
+                            }`}
+                          >
+                            <BellRing className="h-3.5 w-3.5" />
+                          </button>
                         )}
                         {isHost && !player.isBot && player.id !== room.myPlayerId && (
                           <button
@@ -944,7 +1000,13 @@ export function LobbyView({
         </div>
       </main>
 
-      <QrModal open={qrOpen} roomCode={room.code} onClose={() => setQrOpen(false)} />
+      <QrModal
+        open={qrOpen}
+        roomCode={room.code}
+        inviteToken={room.inviteToken}
+        hasPassword={room.hasPassword}
+        onClose={() => setQrOpen(false)}
+      />
 
       {/* Host Room Password Modal */}
       {passwordModalOpen && (
@@ -959,12 +1021,21 @@ export function LobbyView({
             <h3 className="font-display text-lg font-black text-white">{t('setPasswordTitle')}</h3>
             <p className="mt-1 text-xs text-slate-300">{t('setPasswordDesc')}</p>
             <input
-              type="password"
+              type="text"
+              name="uno-room-pin"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               maxLength={16}
               value={passwordDraft}
               onChange={(e) => setPasswordDraft(e.target.value)}
               placeholder={t('roomPasswordInputPlaceholder')}
-              className="mt-4 w-full rounded-xl border border-white/25 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#ffbe3d]"
+              className="mt-4 w-full rounded-xl border border-white/25 bg-black/50 px-3.5 py-2.5 text-base tracking-wider text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
             />
             <div className="mt-4 flex gap-2">
               <button

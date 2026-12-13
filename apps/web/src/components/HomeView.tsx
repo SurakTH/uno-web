@@ -30,10 +30,12 @@ interface HomeViewProps {
   serverConfig: ServerPublicConfig;
   activeRoomCode: string | null;
   resumingRoom?: boolean;
+  pendingPasswordCode?: string | null;
+  onClearPendingPasswordCode?: () => void;
   connected: boolean;
   activeTab: HomeTab;
   onChangeTab: (tab: HomeTab) => void;
-  onCreateRoom: (isPublic: boolean, name?: string, password?: string) => Promise<void>;
+  onCreateRoom: (isPublic: boolean, name?: string) => Promise<void>;
   onQuickPlay: () => Promise<void>;
   onJoinRoom: (code: string, password?: string) => Promise<void>;
   onUpdateProfile: (payload: {
@@ -57,6 +59,8 @@ export function HomeView({
   serverConfig,
   activeRoomCode,
   resumingRoom = false,
+  pendingPasswordCode = null,
+  onClearPendingPasswordCode,
   connected,
   activeTab,
   onChangeTab,
@@ -71,7 +75,6 @@ export function HomeView({
   const { t } = useI18n();
   const [joinCode, setJoinCode] = useState('');
   const [roomName, setRoomName] = useState('');
-  const [roomPassword, setRoomPassword] = useState('');
   const [passwordModal, setPasswordModal] = useState<{ code: string; wrong?: boolean } | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [isPublic, setIsPublic] = useState(true);
@@ -106,15 +109,19 @@ export function HomeView({
     return () => clearInterval(id);
   }, [fetchRoomsAndBoard]);
 
+  useEffect(() => {
+    if (pendingPasswordCode) {
+      setPasswordInput('');
+      setPasswordModal({ code: pendingPasswordCode });
+      onClearPendingPasswordCode?.();
+    }
+  }, [pendingPasswordCode, onClearPendingPasswordCode]);
+
   const handleCreate = async () => {
     setError(null);
     setBusy(true);
     try {
-      await onCreateRoom(
-        isPublic,
-        roomName.trim() || undefined,
-        roomPassword.trim() || undefined,
-      );
+      await onCreateRoom(isPublic, roomName.trim() || undefined);
     } catch (err) {
       setError(t((err as Error).message));
     } finally {
@@ -184,11 +191,11 @@ export function HomeView({
   return (
     <>
       <ArenaBackdrop activeColor="red" />
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
+      <main className="mx-auto max-w-5xl px-3 py-4 sm:px-4 sm:py-8">
         {/* Clean Pill Navigation Bar */}
         <nav
           aria-label="Home Navigation"
-          className="mx-auto mb-7 flex max-w-2xl items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-[#10131e]/85 p-1.5 shadow-xl backdrop-blur-xl"
+          className="mx-auto mb-5 flex max-w-2xl items-center justify-center gap-1 rounded-2xl border border-white/25 bg-[#10131e]/85 p-1 shadow-xl backdrop-blur-xl sm:mb-7 sm:gap-1.5 sm:p-1.5"
         >
           {navTabs.map((tab) => {
             const active = activeTab === tab.id;
@@ -200,7 +207,7 @@ export function HomeView({
                   setError(null);
                   onChangeTab(tab.id);
                 }}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all sm:text-sm ${
+                className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-bold transition-all sm:gap-1.5 sm:px-3 sm:text-sm ${
                   active
                     ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12] shadow-md'
                     : 'text-slate-200 hover:bg-white/10 hover:text-white'
@@ -306,20 +313,13 @@ export function HomeView({
 
                   <input
                     type="text"
+                    name="uno-room-name"
+                    autoComplete="off"
                     maxLength={32}
                     value={roomName}
                     onChange={(e) => setRoomName(e.target.value)}
                     placeholder={t('roomNamePlaceholder')}
-                    className="w-full rounded-2xl border border-white/20 bg-black/45 px-4 py-2.5 text-sm font-semibold text-white placeholder:text-slate-400 outline-none focus:border-[#ffbe3d]"
-                  />
-
-                  <input
-                    type="password"
-                    maxLength={16}
-                    value={roomPassword}
-                    onChange={(e) => setRoomPassword(e.target.value)}
-                    placeholder={t('roomPasswordPlaceholder')}
-                    className="mt-2.5 w-full rounded-2xl border border-white/20 bg-black/45 px-4 py-2 text-sm font-semibold text-white placeholder:text-slate-400 outline-none focus:border-[#ffbe3d]"
+                    className="w-full rounded-2xl border border-white/20 bg-black/45 px-4 py-2.5 text-base font-semibold text-white placeholder:text-slate-400 outline-none focus:border-[#ffbe3d] sm:text-sm"
                   />
 
                   <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
@@ -645,13 +645,23 @@ export function HomeView({
               </div>
             )}
             <input
-              type="password"
+              type="text"
+              name="uno-room-pin"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               autoFocus
               required
+              maxLength={16}
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
               placeholder={t('roomPasswordInputPlaceholder')}
-              className="w-full rounded-xl border border-white/25 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#ffbe3d]"
+              className="w-full rounded-xl border border-white/25 bg-black/50 px-3.5 py-2.5 text-base tracking-wider text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
             />
             <div className="mt-4 flex gap-2">
               <button

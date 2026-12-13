@@ -34,12 +34,13 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | :--- | :--- | :--- | :--- |
 | `room:create` | `{ rules?, isPublic?, name?, password? }` | Any | Create a new room (optional 4–16 char password) |
 | `room:quick_play` | — | Any | Create 4-player match vs 3 bots & start immediately |
-| `room:join` | `{ code, password? }` | Any | Join lobby, reconnect seat, or join as spectator |
+| `room:join` | `{ code, password?, inviteToken? }` | Any | Join lobby, reconnect seat, or join as spectator (`inviteToken` from QR/invite link bypasses room PIN) |
 | `room:leave` | — | Any | Leave current room |
 | `room:update_rules` | `{ rules }` | Host (Lobby) | Update partial `HouseRules` (clamped server-side) |
 | `room:update_visibility` | `{ isPublic }` | Host (Lobby) | Toggle public lobby listing |
-| `room:update_password` | `{ password }` | Host (Lobby) | Set 4–16 char room password or `""` to remove |
+| `room:update_password` | `{ password }` | Host (Lobby) | Set 4–16 char room password or `""` to remove (rotates `inviteToken`) |
 | `room:toggle_ready` | — | Non-host (Lobby) | Toggle player Ready Check state |
+| `room:nudge` | `{ targetPlayerId }` | Host (Lobby) | Nudge an unready human player (10s cooldown per target) |
 | `room:update_name` | `{ name }` | Host (Lobby) | Rename room |
 | `room:shuffle_seats` | — | Host (Lobby) | Randomize seat order |
 | `room:transfer_host` | `{ targetPlayerId }` | Host (Lobby) | Transfer host crown to another human |
@@ -72,8 +73,9 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | `soundboard:send` | `{ sound }` | Any in Room | Trigger party SFX (`airhorn \| rimshot \| applause \| dramatic`, 3000ms cooldown) |
 
 ### Server → Client
-* `room:state` (`SanitizedRoomState`)
+* `room:state` (`SanitizedRoomState`, includes `inviteToken` and post-match `game.matchHighlights`)
 * `room:closed` (`{ reason: 'HOST_CLOSED' | 'KICKED' }`)
+* `room:nudged` (`NudgeBurst`)
 * `chat:message` (`ChatMessage`)
 * `emote:burst` (`EmoteBurst`)
 * `taunt:burst` (`TauntBurst`)

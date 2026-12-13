@@ -101,6 +101,17 @@ function hashRoomPassword(password: string): string {
   return `${salt}:${hash}`;
 }
 
+function generateInviteToken(): string {
+  return crypto.randomBytes(8).toString('hex');
+}
+
+function verifyInviteToken(candidate: string, expected: string): boolean {
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 function verifyRoomPassword(password: string, stored: string): boolean {
   const [salt, expectedHex] = stored.split(':');
   if (!salt || !expectedHex) return false;
@@ -124,6 +135,7 @@ export class RoomManager {
   private lastEmoteAt = new Map<string, number>(); // socketId -> ms
   private lastTauntAt = new Map<string, number>(); // socketId -> ms
   private lastSoundboardAt = new Map<string, number>(); // socketId -> ms
+  private lastNudgeAt = new Map<string, number>(); // "${roomCode}:${targetPlayerId}" -> ms
 
   constructor(private readonly io: IOServer) {}
 
@@ -166,6 +178,9 @@ export class RoomManager {
     if (loaded) {
       loaded.rules = { ...DEFAULT_HOUSE_RULES, ...loaded.rules };
       loaded.isPublic = loaded.isPublic ?? false;
+      if (!loaded.inviteToken) {
+        loaded.inviteToken = generateInviteToken();
+      }
       this.rooms.set(upper, loaded);
     }
     return loaded;
@@ -575,6 +590,7 @@ export class RoomManager {
       name: roomName,
       isPublic,
       passwordHash,
+      inviteToken: generateInviteToken(),
       status: 'lobby',
       rules,
       players: [hostSeat],
@@ -677,7 +693,34 @@ export class RoomManager {
     } else {
       room.passwordHash = hashRoomPassword(cleaned);
     }
+    room.inviteToken = generateInviteToken();
     await this.persistAndBroadcast(room);
+  }
+
+  async nudgePlayer(socket: IOSocket, targetPlayerId: string): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'lobby') throw new Error('Can only nudge in lobby');
+    const target = room.players.find((p) => p.id === targetPlayerId);
+    if (!target || target.isBot || target.isHost) {
+      throw new Error('Invalid nudge target');
+    }
+    if (target.ready) {
+      throw new Error('PLAYER_ALREADY_READY');
+    }
+    const key = `${room.code}:${targetPlayerId}`;
+    const now = Date.now();
+    const last = this.lastNudgeAt.get(key) ?? 0;
+    if (now - last < 10_000) {
+      throw new Error('NUDGE_COOLDOWN');
+    }
+    this.lastNudgeAt.set(key, now);
+    this.io.to(room.code).emit('room:nudged', {
+      id: `nudge_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      fromName: user.displayName,
+      targetPlayerId,
+      timestamp: now,
+    });
   }
 
   async toggleReady(socket: IOSocket): Promise<void> {
@@ -722,7 +765,12 @@ export class RoomManager {
     });
   }
 
-  async joinRoom(socket: IOSocket, rawCode: string, rawPassword?: string): Promise<string> {
+  async joinRoom(
+    socket: IOSocket,
+    rawCode: string,
+    rawPassword?: string,
+    rawInviteToken?: string,
+  ): Promise<string> {
     const user = this.socketToUser.get(socket.id);
     if (!user) throw new Error('Unauthorized');
 
@@ -768,10 +816,17 @@ export class RoomManager {
     }
 
     if (room.passwordHash) {
-      const candidate = rawPassword?.trim() ?? '';
-      if (!candidate) throw new Error('PASSWORD_REQUIRED');
-      if (!verifyRoomPassword(candidate, room.passwordHash)) {
-        throw new Error('WRONG_PASSWORD');
+      const tokenValid = Boolean(
+        rawInviteToken &&
+          room.inviteToken &&
+          verifyInviteToken(rawInviteToken.trim(), room.inviteToken),
+      );
+      if (!tokenValid) {
+        const candidate = rawPassword?.trim() ?? '';
+        if (!candidate) throw new Error('PASSWORD_REQUIRED');
+        if (!verifyRoomPassword(candidate, room.passwordHash)) {
+          throw new Error('WRONG_PASSWORD');
+        }
       }
     }
 

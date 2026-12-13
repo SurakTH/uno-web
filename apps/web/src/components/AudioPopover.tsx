@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, Music, Palette, Volume2, VolumeX } from 'lucide-react';
+import { Bell, Eye, Hand, Music, Palette, Volume2, VolumeX } from 'lucide-react';
 import { useI18n } from '../i18n/index.tsx';
 import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
 import { soundEngine, type BgmStyle } from '../lib/sound.ts';
@@ -23,7 +23,16 @@ const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string; dot: string }> = [
 
 export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
   const { t } = useI18n();
-  const { arenaTheme, setArenaTheme, colorblindMode, setColorblindMode } = usePreferences();
+  const {
+    arenaTheme,
+    setArenaTheme,
+    colorblindMode,
+    setColorblindMode,
+    tapToConfirm,
+    setTapToConfirm,
+    turnNotifications,
+    setTurnNotifications,
+  } = usePreferences();
   const [open, setOpen] = useState(false);
   const [sfxVol, setSfxVol] = useState(() => Math.round(soundEngine.getSfxVolume() * 100));
   const [bgmVol, setBgmVol] = useState(() => Math.round(soundEngine.getBgmVolume() * 100));
@@ -178,6 +187,49 @@ export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
                 {colorblindMode ? t('ruleOn') : t('ruleOff')}
               </button>
             </div>
+
+            {/* 2-Tap Play Confirm */}
+            <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Hand className="h-3.5 w-3.5 text-[#ffbe3d]" />
+                <span>{t('tapConfirmLabel')}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setTapToConfirm(!tapToConfirm)}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-black ${
+                  tapToConfirm ? 'bg-[#ffbe3d] text-[#0b0d12]' : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                {tapToConfirm ? t('ruleOn') : t('ruleOff')}
+              </button>
+            </div>
+
+            {/* Browser Turn Notifications */}
+            {typeof Notification !== 'undefined' && (
+              <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Bell className="h-3.5 w-3.5 text-[#28d4f0]" />
+                  <span>{t('turnNotifLabel')}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!turnNotifications && Notification.permission === 'default') {
+                      const perm = await Notification.requestPermission().catch(() => 'denied');
+                      if (perm !== 'granted') return;
+                    }
+                    if (!turnNotifications && Notification.permission === 'denied') return;
+                    setTurnNotifications(!turnNotifications);
+                  }}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-black ${
+                    turnNotifications ? 'bg-[#28d4f0] text-[#0b0d12]' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {turnNotifications ? t('ruleOn') : t('ruleOff')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

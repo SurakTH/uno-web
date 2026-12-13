@@ -6,15 +6,19 @@ import { useI18n } from '../i18n/index.tsx';
 interface QrModalProps {
   open: boolean;
   roomCode: string;
+  inviteToken?: string;
+  hasPassword?: boolean;
   onClose: () => void;
 }
 
-export function QrModal({ open, roomCode, onClose }: QrModalProps) {
+export function QrModal({ open, roomCode, inviteToken, hasPassword, onClose }: QrModalProps) {
   const { t } = useI18n();
   const [dataUrl, setDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
 
-  const inviteUrl = `${window.location.origin}/room/${roomCode}`;
+  const inviteUrl = `${window.location.origin}/room/${roomCode}${
+    inviteToken ? `?k=${encodeURIComponent(inviteToken)}` : ''
+  }`;
 
   useEffect(() => {
     if (!open) return;
@@ -40,7 +44,13 @@ export function QrModal({ open, roomCode, onClose }: QrModalProps) {
           </button>
         </div>
 
-        <p className="mb-4 text-xs text-slate-300">{t('qrInviteDesc')}</p>
+        <p className="mb-3 text-xs text-slate-300">{t('qrInviteDesc')}</p>
+
+        {hasPassword && (
+          <div className="mb-3 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-200">
+            ✨ {t('qrBypassBadge')}
+          </div>
+        )}
 
         {dataUrl && (
           <div className="mx-auto mb-4 inline-block rounded-2xl border-4 border-white bg-white p-2 shadow-xl">

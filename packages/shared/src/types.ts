@@ -81,6 +81,21 @@ export interface MatchAward {
   value: number;
 }
 
+export interface MatchHighlights {
+  durationSec: number;
+  totalTurns: number;
+  actionCardsPlayed: number;
+  biggestDrawHit: { victimName: string; count: number } | null;
+  comebackPeak: { playerName: string; maxHand: number } | null;
+}
+
+export interface NudgeBurst {
+  id: string;
+  fromName: string;
+  targetPlayerId: string;
+  timestamp: number;
+}
+
 export interface TauntBurst {
   id: string;
   senderId: string;
@@ -197,6 +212,10 @@ export interface GameState {
   reshuffleSeq?: number;
   roundStats?: Record<string, PlayerRoundStats>;
   wonByJumpIn?: boolean;
+  startedAtMs?: number;
+  finishedAtMs?: number;
+  actionCardsPlayed?: number;
+  biggestDrawHit?: { victimName: string; count: number } | null;
   lastActionSummary: GameLogEntry | null;
 }
 
@@ -205,6 +224,7 @@ export interface RoomState {
   name?: string;
   isPublic?: boolean;
   passwordHash?: string | null;
+  inviteToken?: string;
   status: RoomStatus;
   rules: HouseRules;
   players: PlayerSeat[];
@@ -282,6 +302,7 @@ export interface SanitizedGameState {
   recentDiscards: Card[];
   reshuffleSeq: number;
   matchAwards: MatchAward[];
+  matchHighlights?: MatchHighlights | null;
   lastActionSummary: GameLogEntry | null;
 }
 
@@ -290,6 +311,7 @@ export interface SanitizedRoomState {
   name: string;
   isPublic: boolean;
   hasPassword: boolean;
+  inviteToken?: string;
   status: RoomStatus;
   rules: HouseRules;
   players: SanitizedPlayerSeat[];
@@ -367,8 +389,12 @@ export interface ClientToServerEvents {
     cb: (res: ActionResponse<{ code: string }>) => void,
   ) => void;
   'room:join': (
-    payload: { code: string; password?: string },
+    payload: { code: string; password?: string; inviteToken?: string },
     cb: (res: ActionResponse<{ code: string }>) => void,
+  ) => void;
+  'room:nudge': (
+    payload: { targetPlayerId: string },
+    cb?: (res: ActionResponse) => void,
   ) => void;
   'room:leave': (cb?: (res: ActionResponse) => void) => void;
   'room:update_rules': (
@@ -482,6 +508,7 @@ export interface ClientToServerEvents {
 export interface ServerToClientEvents {
   'room:state': (state: SanitizedRoomState) => void;
   'room:closed': (payload: { reason: string }) => void;
+  'room:nudged': (payload: NudgeBurst) => void;
   'chat:message': (msg: ChatMessage) => void;
   'emote:burst': (burst: EmoteBurst) => void;
   'taunt:burst': (burst: TauntBurst) => void;

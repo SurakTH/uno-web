@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   EmoteBurst,
   HouseRules,
+  NudgeBurst,
   SanitizedRoomState,
   SoundboardBurst,
   SoundboardKey,
@@ -18,10 +19,16 @@ export function useRoom(token: string | null) {
   const [emotes, setEmotes] = useState<EmoteBurst[]>([]);
   const [taunts, setTaunts] = useState<TauntBurst[]>([]);
   const [soundboard, setSoundboard] = useState<SoundboardBurst | null>(null);
+  const [nudge, setNudge] = useState<NudgeBurst | null>(null);
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [takenOver, setTakenOver] = useState(false);
   const [connected, setConnected] = useState(false);
   const socketRef = useRef<UnoSocket | null>(null);
+  const roomRef = useRef<SanitizedRoomState | null>(null);
+
+  useEffect(() => {
+    roomRef.current = room;
+  }, [room]);
 
   useEffect(() => {
     if (!token) return;
@@ -71,6 +78,35 @@ export function useRoom(token: string | null) {
     const onTakenOver = () => {
       setTakenOver(true);
     };
+    const onNudged = (burst: NudgeBurst) => {
+      setNudge(burst);
+      if (burst.targetPlayerId === roomRef.current?.myPlayerId) {
+        soundEngine.play('nudge');
+        navigator.vibrate?.([40, 30, 40]);
+        if (
+          typeof document !== 'undefined' &&
+          document.hidden &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            const notif = new Notification(`🔔 ${burst.fromName} — UNO Tabletop`, {
+              body: 'Nudged you to ready up!',
+              tag: 'uno-nudge',
+            });
+            notif.onclick = () => {
+              window.focus();
+              notif.close();
+            };
+          } catch {
+            // Ignore notification errors on unsupported mobile contexts
+          }
+        }
+      }
+      setTimeout(() => {
+        setNudge((prev) => (prev?.id === burst.id ? null : prev));
+      }, 4200);
+    };
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
@@ -82,6 +118,7 @@ export function useRoom(token: string | null) {
     socket.on('soundboard:burst', onSoundboard);
     socket.on('game:sfx', onSfx);
     socket.on('session:taken_over', onTakenOver);
+    socket.on('room:nudged', onNudged);
 
     if (socket.connected) {
       setConnected(true);
@@ -98,6 +135,7 @@ export function useRoom(token: string | null) {
       socket.off('soundboard:burst', onSoundboard);
       socket.off('game:sfx', onSfx);
       socket.off('session:taken_over', onTakenOver);
+      socket.off('room:nudged', onNudged);
     };
   }, [token]);
 
@@ -129,8 +167,16 @@ export function useRoom(token: string | null) {
   );
 
   const joinRoom = useCallback(
-    (code: string, password?: string) =>
-      emitAsync<{ code: string }>((s, cb) => s.emit('room:join', { code, password }, cb)),
+    (code: string, password?: string, inviteToken?: string) =>
+      emitAsync<{ code: string }>((s, cb) =>
+        s.emit('room:join', { code, password, inviteToken }, cb),
+      ),
+    [emitAsync],
+  );
+
+  const nudgePlayer = useCallback(
+    (targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('room:nudge', { targetPlayerId }, cb)),
     [emitAsync],
   );
 
@@ -335,6 +381,7 @@ export function useRoom(token: string | null) {
     emotes,
     taunts,
     soundboard,
+    nudge,
     closedReason,
     setClosedReason,
     takenOver,
@@ -378,5 +425,6 @@ export function useRoom(token: string | null) {
     sendEmote,
     sendTaunt,
     sendSoundboard,
+    nudgePlayer,
   };
 }

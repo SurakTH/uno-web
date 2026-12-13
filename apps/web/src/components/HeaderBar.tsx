@@ -17,21 +17,21 @@ export function HeaderBar({ user, muted, onToggleMute, onOpenAuth, onGoHome }: H
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/20 bg-[#10131e]/85 backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
         <button
           type="button"
           onClick={onGoHome}
-          className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-90"
+          className="flex min-w-0 items-center gap-2 text-left transition-opacity hover:opacity-90 sm:gap-2.5"
         >
-          <div className="flex h-9 w-9 -rotate-6 items-center justify-center rounded-xl border-2 border-white bg-gradient-to-br from-[#ff3b30] to-[#b91c1c] font-display text-xs font-black text-[#ffd426] shadow-md">
+          <div className="flex h-8 w-8 shrink-0 -rotate-6 items-center justify-center rounded-xl border-2 border-white bg-gradient-to-br from-[#ff3b30] to-[#b91c1c] font-display text-[11px] font-black text-[#ffd426] shadow-md sm:h-9 sm:w-9 sm:text-xs">
             UNO
           </div>
-          <span className="font-display text-lg font-black tracking-tight text-white">
+          <span className="truncate font-display text-base font-black tracking-tight text-white sm:text-lg">
             {t('brand')}
           </span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {/* Segmented TH/EN toggle */}
           <div
             className="flex rounded-xl border border-white/20 bg-black/40 p-0.5 text-sm font-bold"
@@ -71,7 +71,7 @@ export function HeaderBar({ user, muted, onToggleMute, onOpenAuth, onGoHome }: H
             className="flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-black/45 pr-3 pl-1.5 text-sm font-bold text-white transition-colors duration-150 hover:border-[#ffbe3d]"
           >
             <AvatarPortrait avatar={user?.avatar ?? '🦊'} size="xs" />
-            <span className="max-w-[110px] truncate">{user?.displayName ?? t('accountBtn')}</span>
+            <span className="max-w-[78px] truncate sm:max-w-[115px]">{user?.displayName ?? t('accountBtn')}</span>
             {user?.isGuest ? (
               <span className="hidden rounded-md bg-white/15 px-1.5 py-0.5 text-xs font-semibold text-slate-200 sm:inline">
                 {t('guestBadge')}

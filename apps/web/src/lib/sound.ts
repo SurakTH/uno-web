@@ -445,6 +445,10 @@ class SoundEngine {
       case 'emote':
         this.tone(740, 0.08, 'sine', 0.18, 0, 920);
         break;
+      case 'nudge':
+        this.tone(659.25, 0.12, 'sine', 0.24, 0);
+        this.tone(830.61, 0.22, 'triangle', 0.28, 0.1);
+        break;
       case 'victory':
         [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
           this.tone(f, 0.28, 'triangle', 0.28, i * 0.1),

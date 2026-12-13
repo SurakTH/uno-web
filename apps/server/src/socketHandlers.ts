@@ -41,9 +41,18 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
 
   socket.on('room:join', (payload, cb) => {
     wrap(cb, async () => {
-      const code = await manager.joinRoom(socket, payload.code, payload.password);
+      const code = await manager.joinRoom(
+        socket,
+        payload.code,
+        payload.password,
+        payload.inviteToken,
+      );
       return { code };
     });
+  });
+
+  socket.on('room:nudge', (payload, cb) => {
+    wrap(cb, () => manager.nudgePlayer(socket, payload.targetPlayerId));
   });
 
   socket.on('room:leave', (cb) => {

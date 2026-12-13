@@ -32,6 +32,7 @@ function UnoAppInner() {
     emotes,
     taunts,
     soundboard,
+    nudge,
     closedReason,
     setClosedReason,
     takenOver,
@@ -75,11 +76,13 @@ function UnoAppInner() {
     sendEmote,
     sendTaunt,
     sendSoundboard,
+    nudgePlayer,
   } = useRoom(token);
 
   const [authOpen, setAuthOpen] = useState(false);
   const [homeTab, setHomeTab] = useState<HomeTab>('play');
   const [resumingRoom, setResumingRoom] = useState(false);
+  const [pendingInviteJoinCode, setPendingInviteJoinCode] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
 
   const explicitlyLeftRef = useRef(false);
@@ -92,12 +95,19 @@ function UnoAppInner() {
     const match = window.location.pathname.match(/^\/room\/([A-Za-z0-9]{4,8})\/?$/);
     if (match) {
       const code = match[1].toUpperCase();
+      const params = new URLSearchParams(window.location.search);
+      const inviteToken = params.get('k') || undefined;
       explicitlyLeftRef.current = false;
-      void joinRoom(code)
+      void joinRoom(code, undefined, inviteToken)
         .then(() => {
+          setPendingInviteJoinCode(null);
           window.history.replaceState({}, '', '/');
         })
-        .catch(() => {
+        .catch((err: unknown) => {
+          const msg = (err as Error)?.message;
+          if (msg === 'PASSWORD_REQUIRED' || msg === 'WRONG_PASSWORD') {
+            setPendingInviteJoinCode(code);
+          }
           window.history.replaceState({}, '', '/');
         });
       return;
@@ -202,6 +212,8 @@ function UnoAppInner() {
           serverConfig={serverConfig}
           activeRoomCode={activeRoomCode}
           resumingRoom={resumingRoom}
+          pendingPasswordCode={pendingInviteJoinCode}
+          onClearPendingPasswordCode={() => setPendingInviteJoinCode(null)}
           connected={connected}
           activeTab={homeTab}
           onChangeTab={(tab) => {
@@ -210,9 +222,9 @@ function UnoAppInner() {
               void refreshMe();
             }
           }}
-          onCreateRoom={async (isPublic, name, password) => {
+          onCreateRoom={async (isPublic, name) => {
             explicitlyLeftRef.current = false;
-            const res = await createRoom(undefined, isPublic, name, password);
+            const res = await createRoom(undefined, isPublic, name);
             setActiveRoomCode(res.code);
           }}
           onQuickPlay={async () => {
@@ -251,6 +263,8 @@ function UnoAppInner() {
             setActiveRoomCode(null);
           }}
           onSendChat={sendChat}
+          nudge={nudge}
+          onNudgePlayer={nudgePlayer}
         />
       ) : (
         <GameTable

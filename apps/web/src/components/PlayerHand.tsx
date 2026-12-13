@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, Check, X } from 'lucide-react';
 import type { Card, CardColor, EmoteBurst, HouseRules, SanitizedPlayerSeat, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { usePreferences } from '../lib/preferences.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
 
@@ -85,17 +86,20 @@ export function PlayerHand({
   onCallUno,
 }: PlayerHandProps) {
   const { t } = useI18n();
+  const { tapToConfirm } = usePreferences();
   const [sorted, setSorted] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [peekedCardId, setPeekedCardId] = useState<string | null>(null);
   const prevIdsRef = useRef<Set<string>>(new Set());
   const [newCardIds, setNewCardIds] = useState<Set<string>>(new Set());
 
   const playableSet = useMemo(() => new Set(playableCardIds), [playableCardIds]);
   const jumpInSet = useMemo(() => new Set(jumpInCardIds), [jumpInCardIds]);
 
-  // Reset combo selection whenever turn changes
+  // Reset combo & peek selection whenever turn changes
   useEffect(() => {
     setSelectedIds([]);
+    setPeekedCardId(null);
   }, [turnSeq, isMyTurn]);
 
   // Keyboard shortcuts S (Sort), Enter (Confirm Combo), Escape (Cancel Combo)
@@ -148,14 +152,27 @@ export function PlayerHand({
   }, [selectedIds, hand]);
 
   const handleCardTap = (card: Card) => {
+    const isJumpInPlay = !isMyTurn && jumpInSet.has(card.id);
+
     // Jump-In out of turn
-    if (!isMyTurn && jumpInSet.has(card.id)) {
+    if (isJumpInPlay) {
+      if (tapToConfirm && peekedCardId !== card.id) {
+        navigator.vibrate?.(8);
+        setPeekedCardId(card.id);
+        return;
+      }
       navigator.vibrate?.(20);
+      setPeekedCardId(null);
       onJumpIn(card);
       return;
     }
 
-    if (!isMyTurn) return;
+    if (!isMyTurn) {
+      if (tapToConfirm) {
+        setPeekedCardId((prev) => (prev === card.id ? null : card.id));
+      }
+      return;
+    }
 
     // Smart Combo selection when multiPlayNumbers is active
     if (
@@ -174,6 +191,7 @@ export function PlayerHand({
           if (selectedIds.length === 1) {
             navigator.vibrate?.(15);
             setSelectedIds([]);
+            setPeekedCardId(null);
             onPlayCard(card);
             return;
           }
@@ -186,14 +204,23 @@ export function PlayerHand({
 
       if (playableSet.has(card.id) && sameNumCount >= 2) {
         navigator.vibrate?.(10);
+        setPeekedCardId(null);
         setSelectedIds([card.id]);
         return;
       }
     }
 
     if (playableSet.has(card.id)) {
-      navigator.vibrate?.(15);
+      if (tapToConfirm && peekedCardId !== card.id) {
+        navigator.vibrate?.(8);
+        setPeekedCardId(card.id);
+        return;
+      }
+      navigator.vibrate?.(18);
+      setPeekedCardId(null);
       onPlayCard(card);
+    } else if (tapToConfirm) {
+      setPeekedCardId((prev) => (prev === card.id ? null : card.id));
     }
   };
 
@@ -415,17 +442,19 @@ export function PlayerHand({
         )}
 
         {/* Swipeable Mobile / Curved Desktop Interactive Card Fan */}
-        <div className="no-scrollbar flex w-full flex-1 touch-pan-x items-end justify-start overflow-x-auto px-3 pt-9 pb-2 sm:justify-center sm:overflow-visible">
-          <div className="flex items-end">
+        <div className="no-scrollbar flex w-full flex-1 touch-pan-x items-end justify-start overflow-x-auto px-5 pt-11 pb-2.5 scroll-px-5 sm:justify-center sm:overflow-visible sm:px-3 sm:pt-9 sm:pb-2">
+          <div className="mx-auto flex items-end">
             {displayedHand.map((card, idx) => {
               const selectedOrder = selectedIds.indexOf(card.id);
               const isSelected = selectedOrder !== -1;
+              const isPeeked = !isSelected && peekedCardId === card.id;
               const isComboMatch =
                 selectedIds.length > 0 && card.value === comboValue && isNum(card);
               const isJumpIn = !isMyTurn && jumpInSet.has(card.id);
               const playable =
                 (isMyTurn && (selectedIds.length > 0 ? isComboMatch : playableSet.has(card.id))) ||
                 isJumpIn;
+              const canTap = playable || tapToConfirm;
 
               const isNew = newCardIds.has(card.id);
               const n = displayedHand.length;
@@ -433,7 +462,7 @@ export function PlayerHand({
               const offset = idx - mid;
               const angle = n > 1 ? offset * Math.min(3.8, 22 / n) : 0;
               const arcY = Math.abs(offset) * Math.abs(offset) * (n > 9 ? 0.35 : 0.8);
-              const overlapClass = idx === 0 ? '' : n > 10 ? '-ml-4 sm:-ml-7' : '-ml-2.5 sm:-ml-4';
+              const overlapClass = idx === 0 ? '' : n > 10 ? '-ml-3.5 sm:-ml-7' : '-ml-2 sm:-ml-4';
               const dealDelayMs = turnSeq <= 1 && isNew ? idx * 50 : 0;
 
               return (
@@ -442,15 +471,17 @@ export function PlayerHand({
                   className={`hand-card-slot relative shrink-0 ${overlapClass} ${
                     isSelected
                       ? 'is-selected'
-                      : isJumpIn
-                        ? 'is-jumpin'
-                        : playable
-                          ? 'is-playable'
-                          : ''
+                      : isPeeked
+                        ? 'is-peeked'
+                        : isJumpIn
+                          ? 'is-jumpin'
+                          : playable
+                            ? 'is-playable'
+                            : ''
                   } ${isNew ? 'animate-card-enter' : ''}`}
                   style={
                     {
-                      zIndex: isSelected ? 45 : playable ? 20 + idx : idx + 1,
+                      zIndex: isSelected ? 45 : isPeeked ? 48 : playable ? 20 + idx : idx + 1,
                       '--card-y': `${arcY}px`,
                       '--card-rot': `${angle}deg`,
                       animationDelay: `${dealDelayMs}ms`,
@@ -463,7 +494,13 @@ export function PlayerHand({
                     </span>
                   )}
 
-                  {isJumpIn && (
+                  {isPeeked && playable && (
+                    <span className="pointer-events-none absolute -top-6 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-white bg-[#ffbe3d] px-2 py-0.5 font-display text-[10px] font-black text-[#0b0d12] shadow-md">
+                      {t('tapAgainToPlay')}
+                    </span>
+                  )}
+
+                  {isJumpIn && !isPeeked && (
                     <span className="pointer-events-none absolute -top-3 left-1/2 z-50 -translate-x-1/2 animate-bounce rounded-full border border-white bg-[#28d4f0] px-2 py-0.5 font-display text-[10px] font-black text-[#0b0d12] shadow whitespace-nowrap">
                       {t('jumpInBadge')}
                     </span>
@@ -474,8 +511,8 @@ export function PlayerHand({
                     size="hand"
                     locked={Boolean(bannedColor && card.color === bannedColor)}
                     playable={playable}
-                    disabled={!playable}
-                    onClick={playable ? () => handleCardTap(card) : undefined}
+                    disabled={!canTap}
+                    onClick={canTap ? () => handleCardTap(card) : undefined}
                   />
                 </div>
               );

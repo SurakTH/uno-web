@@ -6,6 +6,7 @@ import type {
   GameState,
   HouseRules,
   MatchAward,
+  MatchHighlights,
   PlayerRoundStats,
   PlayerSeat,
   RoomState,
@@ -140,6 +141,28 @@ function drawCardRank(val: Card['value'] | GameState['pendingDrawType']): number
   return 0;
 }
 
+function isActionOrWild(card: Card): boolean {
+  return (
+    card.color === 'wild' ||
+    card.value === 'skip' ||
+    card.value === 'reverse' ||
+    card.value === 'draw2' ||
+    card.value === 'discard_all'
+  );
+}
+
+function recordBiggestDrawHit(
+  prev: { victimName: string; count: number } | null | undefined,
+  victimName: string,
+  count: number,
+): { victimName: string; count: number } | null {
+  if (count < 2) return prev ?? null;
+  if (!prev || count > prev.count) {
+    return { victimName, count };
+  }
+  return prev;
+}
+
 function applyMercyEliminations(
   result: EngineResult,
   rules: HouseRules,
@@ -210,6 +233,7 @@ function applyMercyEliminations(
         winnerId: winner.id,
         winningTeam: scoring.winningTeam,
         lastRoundPoints: scoring.lastRoundPoints,
+        finishedAtMs: Date.now(),
         turnDeadlineMs: null,
         lastActionSummary: winLog,
       },
@@ -321,6 +345,33 @@ export function computeMatchAwards(
   }
 
   return awards.slice(0, 4);
+}
+
+export function computeMatchHighlights(
+  players: readonly PlayerSeat[],
+  game: GameState,
+): MatchHighlights {
+  const started = game.startedAtMs ?? Date.now();
+  const finished = game.finishedAtMs ?? Date.now();
+  const durationSec = Math.max(1, Math.round((finished - started) / 1000));
+  const totalTurns = Math.max(1, game.turnSeq);
+  const actionCardsPlayed = game.actionCardsPlayed ?? 0;
+  const biggestDrawHit = game.biggestDrawHit ?? null;
+  let comebackPeak: { playerName: string; maxHand: number } | null = null;
+  if (game.winnerId && game.roundStats) {
+    const winner = players.find((p) => p.id === game.winnerId);
+    const maxHand = game.roundStats[game.winnerId]?.maxHandSize ?? 0;
+    if (winner && maxHand >= 9) {
+      comebackPeak = { playerName: winner.displayName, maxHand };
+    }
+  }
+  return {
+    durationSec,
+    totalTurns,
+    actionCardsPlayed,
+    biggestDrawHit,
+    comebackPeak,
+  };
 }
 
 function computeWinScoring(
@@ -539,6 +590,9 @@ export function startNewGame(
     reshuffleSeq: 0,
     roundStats: createInitialRoundStats(players),
     wonByJumpIn: false,
+    startedAtMs: Date.now(),
+    actionCardsPlayed: 0,
+    biggestDrawHit: null,
     lastActionSummary: log,
   };
 
@@ -663,6 +717,8 @@ export function playCard(
   let direction = gameInput.direction;
   let pendingDraw = gameInput.pendingDraw;
   let pendingDrawType = gameInput.pendingDrawType;
+  let actionCardsPlayed = (gameInput.actionCardsPlayed ?? 0) + (isActionOrWild(card) ? 1 : 0);
+  let biggestDrawHit = gameInput.biggestDrawHit ?? null;
   let activeColor: CardColor = card.color === 'wild' ? previousActiveColor : card.color;
   let phase: GameState['phase'] = 'playing';
   let nextIdx = playerIdx;
@@ -709,6 +765,9 @@ export function playCard(
         lastRoundPoints: scoring.lastRoundPoints,
         reshuffleSeq,
         roundStats,
+        actionCardsPlayed,
+        biggestDrawHit,
+        finishedAtMs: Date.now(),
         turnSeq: gameInput.turnSeq + 1,
         turnDeadlineMs: null,
         lastActionSummary: log,
@@ -778,6 +837,9 @@ export function playCard(
           lastRoundPoints: scoring.lastRoundPoints,
           reshuffleSeq,
           roundStats,
+          actionCardsPlayed,
+          biggestDrawHit,
+          finishedAtMs: Date.now(),
           turnSeq: gameInput.turnSeq + 1,
           turnDeadlineMs: null,
           lastActionSummary: log,
@@ -811,6 +873,11 @@ export function playCard(
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
       players[victimIdx].calledUno = false;
+      biggestDrawHit = recordBiggestDrawHit(
+        biggestDrawHit,
+        players[victimIdx].displayName,
+        res.drawn.length,
+      );
       log = makeLog('played_draw2_hit', {
         player: player.displayName,
         target: players[victimIdx].displayName,
@@ -940,6 +1007,8 @@ export function playCard(
       discardPile,
       reshuffleSeq,
       roundStats,
+      actionCardsPlayed,
+      biggestDrawHit,
       activeColor,
       direction,
       currentPlayerIndex: nextIdx,
@@ -1108,6 +1177,7 @@ export function respondToWild4(
   let nextIdx = victimIdx;
   let sfx = 'penalty';
   let log: GameLogEntry;
+  let biggestDrawHit = gameInput.biggestDrawHit ?? null;
 
   const drawMult = gameInput.activeDisruption?.type === 'double_draw' ? 2 : 1;
 
@@ -1118,6 +1188,11 @@ export function respondToWild4(
     discardPile = res.discardPile;
     players[victimIdx].hand.push(...res.drawn);
     players[victimIdx].calledUno = false;
+    biggestDrawHit = recordBiggestDrawHit(
+      biggestDrawHit,
+      players[victimIdx].displayName,
+      res.drawn.length,
+    );
     nextIdx = nextActivePlayerIndex(players, victimIdx, gameInput.direction, 1);
     log = makeLog('accepted_wild4', {
       player: players[victimIdx].displayName,
@@ -1136,6 +1211,11 @@ export function respondToWild4(
       discardPile = res.discardPile;
       players[culpritIdx].hand.push(...res.drawn);
       players[culpritIdx].calledUno = false;
+      biggestDrawHit = recordBiggestDrawHit(
+        biggestDrawHit,
+        players[culpritIdx].displayName,
+        res.drawn.length,
+      );
       roundStats[players[victimIdx].id].challengeWins += 1;
       nextIdx = victimIdx;
       sfx = 'challenge';
@@ -1157,6 +1237,11 @@ export function respondToWild4(
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
       players[victimIdx].calledUno = false;
+      biggestDrawHit = recordBiggestDrawHit(
+        biggestDrawHit,
+        players[victimIdx].displayName,
+        res.drawn.length,
+      );
       nextIdx = nextActivePlayerIndex(players, victimIdx, gameInput.direction, 1);
       log = makeLog('challenge_lost', {
         challenger: players[victimIdx].displayName,
@@ -1177,6 +1262,7 @@ export function respondToWild4(
         discardPile,
         reshuffleSeq,
         roundStats,
+        biggestDrawHit,
         currentPlayerIndex: nextIdx,
         pendingDraw: 0,
         pendingDrawType: null,
@@ -1230,6 +1316,11 @@ export function drawCard(
     player.hand.push(...res.drawn);
     player.calledUno = false;
     syncMaxHandSizes(players, roundStats);
+    const biggestDrawHit = recordBiggestDrawHit(
+      gameInput.biggestDrawHit,
+      player.displayName,
+      res.drawn.length,
+    );
     const nextIdx = nextActivePlayerIndex(players, playerIdx, gameInput.direction, 1);
     const log = makeLog('drew_penalty', { player: player.displayName, count: res.drawn.length });
 
@@ -1243,6 +1334,7 @@ export function drawCard(
             discardPile: res.discardPile,
             reshuffleSeq,
             roundStats,
+            biggestDrawHit,
             currentPlayerIndex: nextIdx,
             pendingDraw: 0,
             pendingDrawType: null,
@@ -1524,6 +1616,7 @@ export function playCards(
         winningTeam: scoring.winningTeam,
         lastRoundPoints: scoring.lastRoundPoints,
         roundStats,
+        finishedAtMs: Date.now(),
         turnSeq: gameInput.turnSeq + 1,
         turnDeadlineMs: null,
         lastActionSummary: log,
@@ -1861,6 +1954,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       recentDiscards: g.discardPile.slice(-8),
       reshuffleSeq: g.reshuffleSeq ?? 0,
       matchAwards: g.phase === 'finished' ? computeMatchAwards(room.players, g) : [],
+      matchHighlights: g.phase === 'finished' ? computeMatchHighlights(room.players, g) : null,
       lastActionSummary: g.lastActionSummary,
     };
 
@@ -1892,6 +1986,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     name: room.name || `UNO #${room.code}`,
     isPublic: room.isPublic ?? false,
     hasPassword: Boolean(room.passwordHash),
+    inviteToken: room.inviteToken,
     status: room.status,
     rules: room.rules,
     players,

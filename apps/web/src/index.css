@@ -90,9 +90,28 @@ body {
   transform: translateY(-28px) rotate(0deg) scale(1.07);
 }
 
+.hand-card-slot.is-peeked {
+  z-index: 48 !important;
+  transform: translateY(-28px) rotate(0deg) scale(1.09);
+}
+
 .hand-card-slot.is-jumpin {
   --card-y-rest: calc(var(--card-y, 0px) - 14px);
   transform: translateY(var(--card-y-rest)) rotate(var(--card-rot, 0deg));
+}
+
+@media (max-width: 639px) {
+  .hand-card-slot {
+    transform: translateY(0px) rotate(0deg);
+  }
+  .hand-card-slot.is-playable,
+  .hand-card-slot.is-jumpin {
+    transform: translateY(-10px) rotate(0deg);
+  }
+  .hand-card-slot.is-selected,
+  .hand-card-slot.is-peeked {
+    transform: translateY(-24px) rotate(0deg) scale(1.06);
+  }
 }
 
 @media (hover: hover) {
