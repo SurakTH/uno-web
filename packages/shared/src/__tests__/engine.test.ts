@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateHandPoints,
   callUno,
   catchUno,
   chooseSwapTarget,
@@ -295,5 +296,62 @@ describe('UNO engine rules', () => {
     // p3 (index 2) jumped in and played, so next turn is p1 (index 0)
     expect(jumped.game.currentPlayerIndex).toBe(0);
     expect(jumped.log?.key).toBe('played_jump_in');
+  });
+
+  it('enforces Chaos ban_color and double_draw and computes official UNO points', () => {
+    const players = makePlayers(2);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, chaosMode: true };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [
+      card('y5', 'yellow', '5'),
+      card('r5', 'red', '5'),
+    ];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    base.game.activeDisruption = { type: 'ban_color', bannedColor: 'yellow', turnsRemaining: 3 };
+
+    expect(getPlayableCardIds(base.players, base.game, rules, 'p1')).toEqual(['r5']);
+
+    // Official point values: 0-9 = face value, action = 20, wild/wild4 = 50
+    const pts = calculateHandPoints([
+      card('a', 'red', '7'),
+      card('b', 'blue', 'skip'),
+      card('c', 'wild', 'wild4'),
+    ]);
+    expect(pts).toBe(77);
+  });
+
+  it('supports 2v2 team mode with partner hand visibility only for teammate', () => {
+    const players = makePlayers(4);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, gameMode: 'team2v2' };
+    const base = startNewGame(players, rules);
+    expect(base.players[0].team).toBe('A');
+    expect(base.players[1].team).toBe('B');
+    expect(base.players[2].team).toBe('A');
+    expect(base.players[3].team).toBe('B');
+
+    const room: RoomState = {
+      code: 'TEAM22',
+      status: 'playing',
+      rules,
+      players: base.players,
+      spectators: [],
+      game: base.game,
+      chat: [],
+      eventLog: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const p1View = sanitizeRoomForViewer(room, 'p1');
+    expect(p1View.partnerId).toBe('p3');
+    expect(p1View.partnerHand).toHaveLength(7);
+
+    // Win by p1 awards Team A points from Team B's hands
+    base.players[0].hand = [card('win', 'red', '1')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    const winRes = playCard(base.players, base.game, rules, 'p1', 'win');
+    expect(winRes.game.winningTeam).toBe('A');
+    expect(winRes.game.lastRoundPoints).toBeGreaterThan(0);
   });
 });

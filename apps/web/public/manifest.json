@@ -1,0 +1,17 @@
+{
+  "name": "UNO Tabletop — Party Edition",
+  "short_name": "UNO Tabletop",
+  "description": "Play UNO with friends and AI bots in real time",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#360705",
+  "theme_color": "#b3120b",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

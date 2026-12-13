@@ -1,6 +1,7 @@
-import { Volume2, VolumeX, User } from 'lucide-react';
+import { User } from 'lucide-react';
 import type { AuthUser } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { AudioPopover } from './AudioPopover.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 
 interface HeaderBarProps {
@@ -56,16 +57,7 @@ export function HeaderBar({ user, muted, onToggleMute, onOpenAuth }: HeaderBarPr
             </button>
           </div>
 
-          {/* Sound Toggle */}
-          <button
-            type="button"
-            onClick={onToggleMute}
-            title={muted ? t('soundOff') : t('soundOn')}
-            aria-label={muted ? t('soundOff') : t('soundOn')}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/20 bg-black/40 text-white transition-colors duration-150 hover:border-[#ffbe3d]"
-          >
-            {muted ? <VolumeX className="h-4 w-4 text-slate-400" /> : <Volume2 className="h-4 w-4 text-[#ffbe3d]" />}
-          </button>
+          <AudioPopover muted={muted} onToggleMute={onToggleMute} />
 
           {/* Profile / Auth Button */}
           <button

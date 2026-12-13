@@ -11,6 +11,7 @@ interface OpponentSeatProps {
   emotes: EmoteBurst[];
   fanSide?: 'top' | 'left' | 'right';
   compact?: boolean;
+  gameMode?: 'ffa' | 'team2v2';
   onCatchUno: (targetId: string) => void;
 }
 
@@ -22,6 +23,7 @@ export function OpponentSeat({
   emotes,
   fanSide = 'top',
   compact = false,
+  gameMode = 'ffa',
   onCatchUno,
 }: OpponentSeatProps) {
   const { t } = useI18n();
@@ -56,11 +58,22 @@ export function OpponentSeat({
             {player.displayName}
           </div>
           <div className="flex items-center gap-1">
+            {gameMode === 'team2v2' && player.team && (
+              <span
+                className={`rounded px-1 text-[9px] font-black ${
+                  player.team === 'A'
+                    ? 'bg-[#28d4f0]/25 text-[#28d4f0]'
+                    : 'bg-[#f97316]/25 text-[#ffbe3d]'
+                }`}
+              >
+                {player.team}
+              </span>
+            )}
             {player.calledUno && player.cardCount === 1 && (
               <span className="rounded bg-red-600 px-1 text-[9px] font-black text-white">UNO!</span>
             )}
-            {player.botControlled && (
-              <span className="text-[9px] font-semibold text-amber-300">BOT</span>
+            {isTurn && (player.isBot || player.botControlled) && (
+              <span className="animate-pulse text-[10px] font-black text-[#ffbe3d]">•••</span>
             )}
             {!player.connected && !player.isBot && (
               <span className="text-[9px] text-slate-300">OFF</span>
@@ -107,7 +120,7 @@ export function OpponentSeat({
               className={idx === 0 ? '' : '-ml-5 sm:-ml-6'}
               style={{ transform: `rotate(${deg}deg)` }}
             >
-              <UnoCard faceDown size="xs" />
+              <UnoCard faceDown cardBack={player.cardBack} size="xs" />
             </div>
           );
         })}
@@ -127,7 +140,7 @@ export function OpponentSeat({
                 className={idx === 0 ? '' : '-ml-5 sm:-ml-6'}
                 style={{ transform: `rotate(${deg}deg)` }}
               >
-                <UnoCard faceDown size="xs" />
+                <UnoCard faceDown cardBack={player.cardBack} size="xs" />
               </div>
             );
           })}
@@ -194,6 +207,22 @@ export function OpponentSeat({
 
       {/* Status & Catch UNO */}
       <div className="mt-1 flex flex-wrap gap-1">
+        {gameMode === 'team2v2' && player.team && (
+          <span
+            className={`rounded-md px-1.5 py-0.5 text-[10px] font-black ${
+              player.team === 'A'
+                ? 'bg-[#28d4f0]/25 text-[#28d4f0] border border-[#28d4f0]/40'
+                : 'bg-[#f97316]/25 text-[#ffbe3d] border border-[#ffbe3d]/40'
+            }`}
+          >
+            {player.team === 'A' ? t('teamA') : t('teamB')}
+          </span>
+        )}
+        {isTurn && (player.isBot || player.botControlled) && (
+          <span className="animate-pulse rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-black text-[#ffbe3d]">
+            •••
+          </span>
+        )}
         {player.calledUno && player.cardCount === 1 && (
           <span className="rounded-md border border-white bg-gradient-to-r from-[#e52521] to-[#f97316] px-1.5 py-0.5 text-[10px] font-black text-white shadow">
             {t('unoBadge')}

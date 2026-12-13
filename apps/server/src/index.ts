@@ -5,7 +5,7 @@ import { Server } from 'socket.io';
 import type { ClientToServerEvents, ServerToClientEvents } from '@uno/shared';
 import { createAuthRouter } from './auth.js';
 import { config } from './config.js';
-import { loadSession, pingRedis, redis } from './redis.js';
+import { getLeaderboard, loadSession, pingRedis, redis } from './redis.js';
 import { RoomManager } from './roomManager.js';
 import { attachSocketHandlers } from './socketHandlers.js';
 
@@ -36,6 +36,15 @@ app.get('/api/rooms', async (_req, res) => {
   try {
     const rooms = await roomManager.listPublicRooms();
     res.json({ rooms });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.get('/api/leaderboard', async (_req, res) => {
+  try {
+    const leaderboard = await getLeaderboard(10);
+    res.json({ leaderboard });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

@@ -11,16 +11,21 @@ export type BotDecision =
   | { type: 'choose_swap'; targetPlayerId: string }
   | { type: 'wild4_response'; action: 'accept' | 'challenge' };
 
-function pickMostCommonColor(hand: readonly Card[], rng: () => number): CardColor {
+function pickMostCommonColor(
+  hand: readonly Card[],
+  rng: () => number,
+  bannedColor?: CardColor,
+): CardColor {
   const counts: Record<CardColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
   for (const card of hand) {
-    if (card.color !== 'wild') {
+    if (card.color !== 'wild' && card.color !== bannedColor) {
       counts[card.color]++;
     }
   }
+  const allowed = CARD_COLORS.filter((c) => c !== bannedColor);
   let bestCount = -1;
   let bestColors: CardColor[] = [];
-  for (const color of CARD_COLORS) {
+  for (const color of allowed) {
     if (counts[color] > bestCount) {
       bestCount = counts[color];
       bestColors = [color];
@@ -28,7 +33,7 @@ function pickMostCommonColor(hand: readonly Card[], rng: () => number): CardColo
       bestColors.push(color);
     }
   }
-  return bestColors[Math.floor(rng() * bestColors.length)] ?? 'red';
+  return bestColors[Math.floor(rng() * bestColors.length)] ?? allowed[0] ?? 'red';
 }
 
 function cardScore(card: Card, nextOpponentCardCount: number, difficulty: BotDifficulty): number {
@@ -88,11 +93,15 @@ export function decideBotMove(
     throw new Error('Bot seat not found');
   }
 
+  const bannedColor =
+    game.activeDisruption?.type === 'ban_color' ? game.activeDisruption.bannedColor : undefined;
+  const allowedColors = CARD_COLORS.filter((c) => c !== bannedColor);
+
   if (game.phase === 'awaiting_wild_color') {
     const color =
       difficulty === 'easy'
-        ? CARD_COLORS[Math.floor(rng() * CARD_COLORS.length)]
-        : pickMostCommonColor(bot.hand, rng);
+        ? allowedColors[Math.floor(rng() * allowedColors.length)] ?? 'red'
+        : pickMostCommonColor(bot.hand, rng, bannedColor);
     return { type: 'choose_color', color };
   }
 
@@ -200,8 +209,8 @@ export function decideBotMove(
   const chosenColor =
     chosen.color === 'wild'
       ? difficulty === 'easy'
-        ? CARD_COLORS[Math.floor(rng() * CARD_COLORS.length)]
-        : pickMostCommonColor(remainingHand, rng)
+        ? allowedColors[Math.floor(rng() * allowedColors.length)] ?? 'red'
+        : pickMostCommonColor(remainingHand, rng, bannedColor)
       : undefined;
 
   return {

@@ -1,0 +1,108 @@
+import { useState } from 'react';
+import { Music, Volume2, VolumeX } from 'lucide-react';
+import { useI18n } from '../i18n/index.tsx';
+import { soundEngine } from '../lib/sound.ts';
+
+interface AudioPopoverProps {
+  muted: boolean;
+  onToggleMute: () => void;
+}
+
+export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [sfxVol, setSfxVol] = useState(() => Math.round(soundEngine.getSfxVolume() * 100));
+  const [bgmVol, setBgmVol] = useState(() => Math.round(soundEngine.getBgmVolume() * 100));
+  const [bgmOn, setBgmOn] = useState(() => soundEngine.isBgmEnabled());
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title={muted ? t('soundOff') : t('soundOn')}
+        aria-label={muted ? t('soundOff') : t('soundOn')}
+        className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-[#10131e]/80 text-white shadow-lg backdrop-blur-md transition-colors hover:border-[#ffbe3d]"
+      >
+        {muted ? (
+          <VolumeX className="h-4 w-4 text-slate-400" />
+        ) : (
+          <Volume2 className="h-4 w-4 text-[#ffbe3d]" />
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute top-11 right-0 z-50 w-64 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-4 text-sm shadow-2xl backdrop-blur-xl">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="font-display font-bold text-white">{t('audioMixerTitle')}</span>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
+                muted ? 'bg-red-500/25 text-red-200' : 'bg-emerald-500/25 text-emerald-200'
+              }`}
+            >
+              {muted ? t('soundOff') : t('soundOn')}
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <div className="mb-1 flex justify-between text-xs text-slate-300">
+                <span>{t('sfxVolume')}</span>
+                <span className="tabular-nums font-bold text-[#ffbe3d]">{sfxVol}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={sfxVol}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setSfxVol(val);
+                  soundEngine.setSfxVolume(val / 100);
+                }}
+                className="w-full accent-[#ffbe3d]"
+              />
+            </div>
+
+            <div className="border-t border-white/10 pt-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Music className="h-3.5 w-3.5 text-[#28d4f0]" />
+                  <span>{t('bgmLabel')}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !bgmOn;
+                    setBgmOn(next);
+                    soundEngine.setBgmEnabled(next);
+                  }}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-black ${
+                    bgmOn ? 'bg-[#28d4f0] text-[#0b0d12]' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {bgmOn ? t('ruleOn') : t('ruleOff')}
+                </button>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                disabled={!bgmOn}
+                value={bgmVol}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setBgmVol(val);
+                  soundEngine.setBgmVolume(val / 100);
+                }}
+                className="w-full accent-[#28d4f0] disabled:opacity-40"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

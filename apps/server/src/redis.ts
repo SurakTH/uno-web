@@ -1,5 +1,5 @@
 import { Redis } from 'ioredis';
-import type { AuthUser, RoomState } from '@uno/shared';
+import type { AuthUser, CardBackSkin, LeaderboardEntry, RoomState, UserStats } from '@uno/shared';
 import { config } from './config.js';
 
 export const redis = new Redis(config.redisUrl, {
@@ -16,6 +16,8 @@ const KEYS = {
   publicRooms: 'uno:public_rooms',
   userByName: (username: string) => `uno:user:name:${username.toLowerCase()}`,
   userProfile: (userId: string) => `uno:user:profile:${userId}`,
+  userStats: (userId: string) => `uno:user:stats:${userId}`,
+  leaderboardWins: 'uno:leaderboard:wins',
   session: (token: string) => `uno:session:${token}`,
   activeRoom: (userId: string) => `uno:user:activeRoom:${userId}`,
 };
@@ -26,6 +28,7 @@ export interface StoredAccount {
   passwordHash: string;
   displayName: string;
   avatar: string;
+  cardBack?: CardBackSkin;
   createdAt: number;
 }
 
@@ -120,4 +123,64 @@ export async function setUserActiveRoom(userId: string, roomCode: string | null)
 
 export async function getUserActiveRoom(userId: string): Promise<string | null> {
   return redis.get(KEYS.activeRoom(userId));
+}
+
+const DEFAULT_STATS: UserStats = {
+  gamesPlayed: 0,
+  gamesWon: 0,
+  currentStreak: 0,
+  bestStreak: 0,
+  highestRoundScore: 0,
+};
+
+export async function loadUserStats(userId: string): Promise<UserStats> {
+  const raw = await redis.get(KEYS.userStats(userId));
+  if (!raw) return { ...DEFAULT_STATS };
+  try {
+    return { ...DEFAULT_STATS, ...(JSON.parse(raw) as Partial<UserStats>) };
+  } catch {
+    return { ...DEFAULT_STATS };
+  }
+}
+
+export async function recordGameResult(
+  userId: string,
+  won: boolean,
+  roundScore: number,
+): Promise<UserStats> {
+  const stats = await loadUserStats(userId);
+  stats.gamesPlayed += 1;
+  if (won) {
+    stats.gamesWon += 1;
+    stats.currentStreak += 1;
+    if (stats.currentStreak > stats.bestStreak) {
+      stats.bestStreak = stats.currentStreak;
+    }
+    if (roundScore > stats.highestRoundScore) {
+      stats.highestRoundScore = roundScore;
+    }
+  } else {
+    stats.currentStreak = 0;
+  }
+  await redis.set(KEYS.userStats(userId), JSON.stringify(stats));
+  await redis.zadd(KEYS.leaderboardWins, stats.gamesWon, userId);
+  return stats;
+}
+
+export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
+  const userIds = await redis.zrevrange(KEYS.leaderboardWins, 0, limit - 1);
+  const entries: LeaderboardEntry[] = [];
+  for (const uid of userIds) {
+    const [account, stats] = await Promise.all([loadAccountById(uid), loadUserStats(uid)]);
+    if (!account || stats.gamesWon <= 0) continue;
+    entries.push({
+      userId: uid,
+      displayName: account.displayName,
+      avatar: account.avatar,
+      wins: stats.gamesWon,
+      gamesPlayed: stats.gamesPlayed,
+      bestStreak: stats.bestStreak,
+    });
+  }
+  return entries;
 }

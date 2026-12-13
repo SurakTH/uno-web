@@ -105,6 +105,10 @@ describe('Bot AI simulations', () => {
         bots: ['hard', 'medium', 'hard', 'medium'],
         rules: { ...DEFAULT_HOUSE_RULES, multiPlayNumbers: true, jumpIn: true, botSpeed: 'fast' },
       },
+      {
+        bots: ['easy', 'medium', 'hard', 'medium'],
+        rules: { ...DEFAULT_HOUSE_RULES, chaosMode: true, gameMode: 'team2v2' },
+      },
     ];
 
     configs.forEach((cfg, idx) => {

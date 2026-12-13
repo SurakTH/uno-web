@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, Check, X } from 'lucide-react';
-import type { Card, EmoteBurst, HouseRules, SanitizedPlayerSeat } from '@uno/shared';
+import type { Card, CardColor, EmoteBurst, HouseRules, SanitizedPlayerSeat } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
@@ -9,6 +9,7 @@ interface PlayerHandProps {
   me: SanitizedPlayerSeat | undefined;
   hand: Card[];
   rules: HouseRules;
+  bannedColor?: CardColor;
   playableCardIds: string[];
   jumpInCardIds: string[];
   isMyTurn: boolean;
@@ -61,6 +62,7 @@ export function PlayerHand({
   me,
   hand,
   rules,
+  bannedColor,
   playableCardIds,
   jumpInCardIds,
   isMyTurn,
@@ -91,6 +93,25 @@ export function PlayerHand({
   useEffect(() => {
     setSelectedIds([]);
   }, [turnSeq, isMyTurn]);
+
+  // Keyboard shortcuts S (Sort), Enter (Confirm Combo), Escape (Cancel Combo)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 's' || e.key === 'S') {
+        setSorted((s) => !s);
+      } else if (e.key === 'Enter' && isMyTurn && selectedIds.length > 0) {
+        const ids = [...selectedIds];
+        setSelectedIds([]);
+        onPlayCards(ids);
+      } else if (e.key === 'Escape' && selectedIds.length > 0) {
+        setSelectedIds([]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMyTurn, selectedIds, onPlayCards]);
 
   const displayedHand = useMemo(() => {
     if (!sorted) return hand;
@@ -424,6 +445,7 @@ export function PlayerHand({
                   <UnoCard
                     card={card}
                     size="hand"
+                    locked={Boolean(bannedColor && card.color === bannedColor)}
                     playable={playable}
                     disabled={!playable}
                     onClick={playable ? () => handleCardTap(card) : undefined}

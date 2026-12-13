@@ -22,7 +22,124 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   allowAutoPlay: true,
   botSpeed: 'normal',
   turnTimerSeconds: 30,
+  gameMode: 'ffa',
+  targetScore: 0,
+  chaosMode: false,
 };
+
+export function calculateCardPoints(card: Card): number {
+  if (card.value === 'wild' || card.value === 'wild4') return 50;
+  if (card.value === 'skip' || card.value === 'reverse' || card.value === 'draw2') return 20;
+  const n = Number.parseInt(card.value, 10);
+  return Number.isNaN(n) ? 0 : n;
+}
+
+export function calculateHandPoints(hand: readonly Card[]): number {
+  return hand.reduce((sum, c) => sum + calculateCardPoints(c), 0);
+}
+
+function computeWinScoring(
+  players: readonly PlayerSeat[],
+  winner: PlayerSeat,
+  rules: HouseRules,
+): { winningTeam: 'A' | 'B' | null; lastRoundPoints: number } {
+  if (rules.gameMode === 'team2v2' && winner.team) {
+    const winningTeam = winner.team;
+    const pts = players
+      .filter((p) => p.team !== winningTeam)
+      .reduce((sum, p) => sum + calculateHandPoints(p.hand), 0);
+    return { winningTeam, lastRoundPoints: pts };
+  }
+  const pts = players
+    .filter((p) => p.id !== winner.id)
+    .reduce((sum, p) => sum + calculateHandPoints(p.hand), 0);
+  return { winningTeam: null, lastRoundPoints: pts };
+}
+
+function applyChaosTick(
+  result: EngineResult,
+  rules: HouseRules,
+  rng: () => number,
+): EngineResult {
+  if (!rules.chaosMode || result.game.phase !== 'playing') {
+    return result;
+  }
+
+  let { players, game } = result;
+  let activeDisruption = game.activeDisruption ? { ...game.activeDisruption } : null;
+  if (activeDisruption) {
+    activeDisruption.turnsRemaining -= 1;
+    if (activeDisruption.turnsRemaining <= 0) {
+      activeDisruption = null;
+    }
+  }
+
+  let turnsUntil = (game.turnsUntilDisruption ?? 6) - 1;
+  let sfx = result.sfx;
+  let log = result.log;
+
+  if (turnsUntil <= 0) {
+    turnsUntil = 6;
+    const roll = Math.floor(rng() * 5);
+    sfx = 'chaos';
+
+    if (roll === 0) {
+      const candidates = CARD_COLORS.filter((c) => c !== game.activeColor);
+      const bannedColor = candidates[Math.floor(rng() * candidates.length)] ?? 'yellow';
+      activeDisruption = { type: 'ban_color', bannedColor, turnsRemaining: 4 };
+      log = makeLog('disruption_ban_color', { color: bannedColor });
+    } else if (roll === 1) {
+      activeDisruption = { type: 'double_draw', turnsRemaining: 4 };
+      log = makeLog('disruption_double_draw');
+    } else if (roll === 2) {
+      game = { ...game, direction: game.direction === 1 ? -1 : 1 };
+      log = makeLog('disruption_reverse_storm');
+    } else if (roll === 3) {
+      // Gift 1 random card from each player holding >=2 cards to next player
+      const n = players.length;
+      const gifts: Array<{ toIdx: number; card: Card }> = [];
+      for (let i = 0; i < n; i++) {
+        if (players[i].hand.length >= 2) {
+          const pickIdx = Math.floor(rng() * players[i].hand.length);
+          const [gifted] = players[i].hand.splice(pickIdx, 1);
+          gifts.push({ toIdx: nextPlayerIndex(i, game.direction, n, 1), card: gifted });
+        }
+      }
+      for (const g of gifts) {
+        players[g.toIdx].hand.push(g.card);
+      }
+      for (const p of players) {
+        p.calledUno = p.hand.length === 1;
+      }
+      log = makeLog('disruption_gift_card');
+    } else {
+      // Everyone draws 1 card
+      let drawPile = [...game.drawPile];
+      let discardPile = [...game.discardPile];
+      for (const p of players) {
+        const drawnRes = drawCardsFromPiles(drawPile, discardPile, 1, rng);
+        drawPile = drawnRes.drawPile;
+        discardPile = drawnRes.discardPile;
+        p.hand.push(...drawnRes.drawn);
+        p.calledUno = false;
+      }
+      game = { ...game, drawPile, discardPile };
+      log = makeLog('disruption_draw_all');
+    }
+  }
+
+  return {
+    players,
+    game: {
+      ...game,
+      activeDisruption,
+      turnsUntilDisruption: turnsUntil,
+      lastActionSummary: log ?? game.lastActionSummary,
+    },
+    sfx,
+    log,
+  };
+}
 
 export interface EngineResult {
   players: PlayerSeat[];
@@ -70,14 +187,18 @@ export function startNewGame(
   if (playersInput.length < 2 || playersInput.length > 8) {
     throw new Error('UNO requires 2 to 8 players');
   }
+  if (rules.gameMode === 'team2v2' && playersInput.length !== 4) {
+    throw new Error('TEAM_2V2_REQUIRES_4');
+  }
 
   let deck = shuffle(createUnoDeck(), rng);
   const players = clonePlayers(playersInput);
 
-  for (const player of players) {
+  players.forEach((player, idx) => {
     player.hand = deck.splice(0, 7);
     player.calledUno = false;
-  }
+    player.team = rules.gameMode === 'team2v2' ? (idx % 2 === 0 ? 'A' : 'B') : undefined;
+  });
 
   // Pick a colored number card to start the discard pile fairly
   let firstIndex = deck.findIndex(isNumberCard);
@@ -108,6 +229,10 @@ export function startNewGame(
     wild4CanChallenge: false,
     unoVulnerablePlayerId: null,
     winnerId: null,
+    winningTeam: null,
+    lastRoundPoints: 0,
+    activeDisruption: null,
+    turnsUntilDisruption: rules.chaosMode ? 6 : 0,
     turnSeq: 1,
     turnDeadlineMs: computeDeadline(rules),
     lastActionSummary: log,
@@ -140,10 +265,14 @@ export function getPlayableCardIds(
 
   if (game.phase !== 'playing') return [];
 
+  const bannedColor =
+    game.activeDisruption?.type === 'ban_color' ? game.activeDisruption.bannedColor : undefined;
+
   if (game.pendingDraw > 0) {
     if (game.pendingDrawType === 'draw2') {
       return current.hand
         .filter((c) => {
+          if (bannedColor && c.color === bannedColor) return false;
           if (rules.stackDraw2 && c.value === 'draw2') return true;
           if (rules.stackDraw2 && rules.stackDraw4 && c.value === 'wild4') return true;
           return false;
@@ -162,11 +291,15 @@ export function getPlayableCardIds(
     if (!game.lastDrawnCardId) return [];
     const drawn = current.hand.find((c) => c.id === game.lastDrawnCardId);
     if (!drawn) return [];
+    if (bannedColor && drawn.color === bannedColor) return [];
     return canPlayCardOnTop(drawn, topCard, game.activeColor) ? [drawn.id] : [];
   }
 
   return current.hand
-    .filter((c) => canPlayCardOnTop(c, topCard, game.activeColor))
+    .filter((c) => {
+      if (bannedColor && c.color === bannedColor) return false;
+      return canPlayCardOnTop(c, topCard, game.activeColor);
+    })
     .map((c) => c.id);
 }
 
@@ -222,6 +355,7 @@ export function playCard(
     pendingDrawType = null;
     sfx = 'victory';
     log = makeLog('player_won', { player: player.displayName });
+    const scoring = computeWinScoring(players, player, rules);
 
     return {
       players,
@@ -242,6 +376,8 @@ export function playCard(
         wild4CanChallenge: false,
         unoVulnerablePlayerId: null,
         winnerId,
+        winningTeam: scoring.winningTeam,
+        lastRoundPoints: scoring.lastRoundPoints,
         turnSeq: gameInput.turnSeq + 1,
         turnDeadlineMs: null,
         lastActionSummary: log,
@@ -376,7 +512,7 @@ export function playCard(
     nextIdx = nextPlayerIndex(playerIdx, direction, players.length, 1);
   }
 
-  return {
+  const result: EngineResult = {
     players,
     game: {
       ...gameInput,
@@ -404,6 +540,7 @@ export function playCard(
     sfx,
     log,
   };
+  return applyChaosTick(result, rules, rng);
 }
 
 export function chooseWildColor(
@@ -531,8 +668,10 @@ export function respondToWild4(
   let sfx = 'penalty';
   let log: GameLogEntry;
 
+  const drawMult = gameInput.activeDisruption?.type === 'double_draw' ? 2 : 1;
+
   if (action === 'accept') {
-    const res = drawCardsFromPiles(drawPile, discardPile, gameInput.pendingDraw, rng);
+    const res = drawCardsFromPiles(drawPile, discardPile, gameInput.pendingDraw * drawMult, rng);
     drawPile = res.drawPile;
     discardPile = res.discardPile;
     players[victimIdx].hand.push(...res.drawn);
@@ -549,7 +688,7 @@ export function respondToWild4(
     const culpritIdx = players.findIndex((p) => p.id === gameInput.wild4PlayerId);
     if (gameInput.wild4Bluff && culpritIdx !== -1) {
       // Challenger wins: culprit draws pendingDraw (4), challenger keeps turn
-      const res = drawCardsFromPiles(drawPile, discardPile, gameInput.pendingDraw, rng);
+      const res = drawCardsFromPiles(drawPile, discardPile, gameInput.pendingDraw * drawMult, rng);
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[culpritIdx].hand.push(...res.drawn);
@@ -563,7 +702,12 @@ export function respondToWild4(
       });
     } else {
       // Challenger loses: victim draws pendingDraw + 2 (6) and loses turn
-      const res = drawCardsFromPiles(drawPile, discardPile, gameInput.pendingDraw + 2, rng);
+      const res = drawCardsFromPiles(
+        drawPile,
+        discardPile,
+        (gameInput.pendingDraw + 2) * drawMult,
+        rng,
+      );
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
@@ -617,41 +761,52 @@ export function drawCard(
 
   const players = clonePlayers(playersInput);
   const player = players[playerIdx];
+  const drawMult = gameInput.activeDisruption?.type === 'double_draw' ? 2 : 1;
 
   // Accepting a pending stacked penalty (+2 / +4)
   if (gameInput.pendingDraw > 0) {
-    const res = drawCardsFromPiles(gameInput.drawPile, gameInput.discardPile, gameInput.pendingDraw, rng);
+    const res = drawCardsFromPiles(
+      gameInput.drawPile,
+      gameInput.discardPile,
+      gameInput.pendingDraw * drawMult,
+      rng,
+    );
     player.hand.push(...res.drawn);
     player.calledUno = false;
     const nextIdx = nextPlayerIndex(playerIdx, gameInput.direction, players.length, 1);
     const log = makeLog('drew_penalty', { player: player.displayName, count: res.drawn.length });
 
-    return {
-      players,
-      game: {
-        ...gameInput,
-        drawPile: res.drawPile,
-        discardPile: res.discardPile,
-        currentPlayerIndex: nextIdx,
-        pendingDraw: 0,
-        pendingDrawType: null,
-        hasDrawnThisTurn: false,
-        lastDrawnCardId: null,
-        unoVulnerablePlayerId: null,
-        turnSeq: gameInput.turnSeq + 1,
-        turnDeadlineMs: computeDeadline(rules),
-        lastActionSummary: log,
+    return applyChaosTick(
+      {
+        players,
+        game: {
+          ...gameInput,
+          drawPile: res.drawPile,
+          discardPile: res.discardPile,
+          currentPlayerIndex: nextIdx,
+          pendingDraw: 0,
+          pendingDrawType: null,
+          hasDrawnThisTurn: false,
+          lastDrawnCardId: null,
+          unoVulnerablePlayerId: null,
+          turnSeq: gameInput.turnSeq + 1,
+          turnDeadlineMs: computeDeadline(rules),
+          lastActionSummary: log,
+        },
+        sfx: 'penalty',
+        log,
       },
-      sfx: 'penalty',
-      log,
-    };
+      rules,
+      rng,
+    );
   }
 
   if (gameInput.hasDrawnThisTurn && !rules.drawUntilPlayable) {
     throw new Error('Already drew a card this turn');
   }
 
-  const res = drawCardsFromPiles(gameInput.drawPile, gameInput.discardPile, 1, rng);
+  const normalCount = rules.drawUntilPlayable ? 1 : drawMult;
+  const res = drawCardsFromPiles(gameInput.drawPile, gameInput.discardPile, normalCount, rng);
   if (res.drawn.length === 0) {
     // Deck completely exhausted — pass turn gracefully
     const nextIdx = nextPlayerIndex(playerIdx, gameInput.direction, players.length, 1);
@@ -675,12 +830,18 @@ export function drawCard(
     };
   }
 
-  const drawnCard = res.drawn[0];
-  player.hand.push(drawnCard);
+  const drawnCard = res.drawn[res.drawn.length - 1];
+  player.hand.push(...res.drawn);
   player.calledUno = false;
 
   const topCard = res.discardPile[res.discardPile.length - 1];
-  const isPlayable = canPlayCardOnTop(drawnCard, topCard, gameInput.activeColor);
+  const bannedColor =
+    gameInput.activeDisruption?.type === 'ban_color'
+      ? gameInput.activeDisruption.bannedColor
+      : undefined;
+  const isPlayable =
+    !(bannedColor && drawnCard.color === bannedColor) &&
+    canPlayCardOnTop(drawnCard, topCard, gameInput.activeColor);
 
   if (rules.drawUntilPlayable) {
     const log = makeLog('drew_card', { player: player.displayName });
@@ -727,23 +888,27 @@ export function drawCard(
 
   const nextIdx = nextPlayerIndex(playerIdx, gameInput.direction, players.length, 1);
   const log = makeLog('drew_and_passed', { player: player.displayName });
-  return {
-    players,
-    game: {
-      ...gameInput,
-      drawPile: res.drawPile,
-      discardPile: res.discardPile,
-      currentPlayerIndex: nextIdx,
-      hasDrawnThisTurn: false,
-      lastDrawnCardId: null,
-      unoVulnerablePlayerId: null,
-      turnSeq: gameInput.turnSeq + 1,
-      turnDeadlineMs: computeDeadline(rules),
-      lastActionSummary: log,
+  return applyChaosTick(
+    {
+      players,
+      game: {
+        ...gameInput,
+        drawPile: res.drawPile,
+        discardPile: res.discardPile,
+        currentPlayerIndex: nextIdx,
+        hasDrawnThisTurn: false,
+        lastDrawnCardId: null,
+        unoVulnerablePlayerId: null,
+        turnSeq: gameInput.turnSeq + 1,
+        turnDeadlineMs: computeDeadline(rules),
+        lastActionSummary: log,
+      },
+      sfx: 'draw',
+      log,
     },
-    sfx: 'draw',
-    log,
-  };
+    rules,
+    rng,
+  );
 }
 
 export function passTurn(
@@ -765,19 +930,23 @@ export function passTurn(
   const nextIdx = nextPlayerIndex(playerIdx, gameInput.direction, players.length, 1);
   const log = makeLog('passed_turn', { player: current.displayName });
 
-  return {
-    players,
-    game: {
-      ...gameInput,
-      currentPlayerIndex: nextIdx,
-      hasDrawnThisTurn: false,
-      lastDrawnCardId: null,
-      turnSeq: gameInput.turnSeq + 1,
-      turnDeadlineMs: computeDeadline(rules),
-      lastActionSummary: log,
+  return applyChaosTick(
+    {
+      players,
+      game: {
+        ...gameInput,
+        currentPlayerIndex: nextIdx,
+        hasDrawnThisTurn: false,
+        lastDrawnCardId: null,
+        turnSeq: gameInput.turnSeq + 1,
+        turnDeadlineMs: computeDeadline(rules),
+        lastActionSummary: log,
+      },
+      log,
     },
-    log,
-  };
+    rules,
+    Math.random,
+  );
 }
 
 export function playCards(
@@ -813,11 +982,17 @@ export function playCards(
     throw new Error('Not your turn');
   }
 
+  const bannedColor =
+    gameInput.activeDisruption?.type === 'ban_color'
+      ? gameInput.activeDisruption.bannedColor
+      : undefined;
+
   const selectedCards: Card[] = [];
   for (const id of cardIds) {
     const found = current.hand.find((c) => c.id === id);
     if (!found) throw new Error('Card not found in hand');
     if (!isNumberCard(found)) throw new Error('Multi-play only supports number cards (0-9)');
+    if (bannedColor && found.color === bannedColor) throw new Error('Card color is banned');
     selectedCards.push(found);
   }
 
@@ -841,6 +1016,7 @@ export function playCards(
 
   if (player.hand.length === 0) {
     const log = makeLog('player_won', { player: player.displayName });
+    const scoring = computeWinScoring(players, player, rules);
     return {
       players,
       game: {
@@ -857,6 +1033,8 @@ export function playCards(
         wild4CanChallenge: false,
         unoVulnerablePlayerId: null,
         winnerId: player.id,
+        winningTeam: scoring.winningTeam,
+        lastRoundPoints: scoring.lastRoundPoints,
         turnSeq: gameInput.turnSeq + 1,
         turnDeadlineMs: null,
         lastActionSummary: log,
@@ -914,28 +1092,32 @@ export function playCards(
     }
   }
 
-  return {
-    players,
-    game: {
-      ...gameInput,
-      phase,
-      discardPile,
-      activeColor,
-      currentPlayerIndex: nextIdx,
-      hasDrawnThisTurn: false,
-      lastDrawnCardId: null,
-      pendingWildCardId: null,
-      pendingWildWasBluff: false,
-      wild4CanChallenge: false,
-      unoVulnerablePlayerId,
-      winnerId: null,
-      turnSeq: gameInput.turnSeq + 1,
-      turnDeadlineMs: computeDeadline(rules),
-      lastActionSummary: log,
+  return applyChaosTick(
+    {
+      players,
+      game: {
+        ...gameInput,
+        phase,
+        discardPile,
+        activeColor,
+        currentPlayerIndex: nextIdx,
+        hasDrawnThisTurn: false,
+        lastDrawnCardId: null,
+        pendingWildCardId: null,
+        pendingWildWasBluff: false,
+        wild4CanChallenge: false,
+        unoVulnerablePlayerId,
+        winnerId: null,
+        turnSeq: gameInput.turnSeq + 1,
+        turnDeadlineMs: computeDeadline(rules),
+        lastActionSummary: log,
+      },
+      sfx: 'combo',
+      log,
     },
-    sfx: 'combo',
-    log,
-  };
+    rules,
+    rng,
+  );
 }
 
 export function getJumpInCardIds(
@@ -953,6 +1135,10 @@ export function getJumpInCardIds(
 
   const topCard = game.discardPile[game.discardPile.length - 1];
   if (!topCard || topCard.color === 'wild') return [];
+
+  const bannedColor =
+    game.activeDisruption?.type === 'ban_color' ? game.activeDisruption.bannedColor : undefined;
+  if (bannedColor && topCard.color === bannedColor) return [];
 
   return seat.hand
     .filter((c) => c.color !== 'wild' && c.color === topCard.color && c.value === topCard.value)
@@ -1115,6 +1301,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     id: p.id,
     displayName: p.displayName,
     avatar: p.avatar,
+    cardBack: p.cardBack ?? 'classic',
     isBot: p.isBot,
     botDifficulty: p.botDifficulty,
     isHost: p.isHost,
@@ -1123,6 +1310,8 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     cardCount: p.hand.length,
     calledUno: p.calledUno,
     wins: p.wins ?? 0,
+    team: p.team,
+    score: p.score ?? 0,
   }));
 
   let sanitizedGame: SanitizedGameState | null = null;
@@ -1151,6 +1340,10 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       wild4CanChallenge: g.wild4CanChallenge,
       unoVulnerablePlayerId: g.unoVulnerablePlayerId,
       winnerId: g.winnerId,
+      winningTeam: g.winningTeam ?? null,
+      lastRoundPoints: g.lastRoundPoints ?? 0,
+      activeDisruption: g.activeDisruption ?? null,
+      turnsUntilDisruption: g.turnsUntilDisruption ?? 0,
       turnSeq: g.turnSeq,
       turnDeadlineMs: g.turnDeadlineMs,
       lastActionSummary: g.lastActionSummary,
@@ -1162,16 +1355,33 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     }
   }
 
+  let partnerId: string | null = null;
+  let partnerHand: Card[] = [];
+  if (room.rules.gameMode === 'team2v2' && viewerSeat?.team) {
+    const partner = room.players.find((p) => p.id !== viewerId && p.team === viewerSeat.team);
+    if (partner) {
+      partnerId = partner.id;
+      partnerHand = partner.hand;
+    }
+  }
+
   return {
     code: room.code,
+    name: room.name || `UNO #${room.code}`,
     isPublic: room.isPublic ?? false,
     status: room.status,
     rules: room.rules,
     players,
     spectators: room.spectators,
     game: sanitizedGame,
+    roundNumber: room.roundNumber ?? 1,
+    teamScores: room.teamScores ?? { A: 0, B: 0 },
+    matchWinnerId: room.matchWinnerId ?? null,
+    matchWinnerTeam: room.matchWinnerTeam ?? null,
     myPlayerId: viewerId,
     myHand: viewerSeat ? viewerSeat.hand : [],
+    partnerId,
+    partnerHand,
     playableCardIds,
     jumpInCardIds,
     isSpectator,

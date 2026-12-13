@@ -1,15 +1,33 @@
 import { useState } from 'react';
-import { Bot, Check, Copy, Globe, Link2, Lock, LogOut, Play, Trash2, Trophy } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Copy,
+  Crown,
+  Globe,
+  Link2,
+  Lock,
+  LogOut,
+  Play,
+  QrCode,
+  Shuffle,
+  Trash2,
+  Trophy,
+} from 'lucide-react';
 import type { BotDifficulty, HouseRules, SanitizedRoomState } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { ChatAndEmotes } from './ChatAndEmotes.tsx';
+import { QrModal } from './QrModal.tsx';
 
 interface LobbyViewProps {
   room: SanitizedRoomState;
   onUpdateRules: (rules: Partial<HouseRules>) => Promise<void>;
   onUpdateVisibility: (isPublic: boolean) => Promise<void>;
+  onUpdateName: (name: string) => Promise<void>;
+  onShuffleSeats: () => Promise<void>;
+  onTransferHost: (targetId: string) => Promise<void>;
   onAddBot: (difficulty: BotDifficulty) => Promise<void>;
   onUpdateBotDifficulty: (targetId: string, difficulty: BotDifficulty) => Promise<void>;
   onRemovePlayer: (targetId: string) => Promise<void>;
@@ -22,6 +40,9 @@ export function LobbyView({
   room,
   onUpdateRules,
   onUpdateVisibility,
+  onUpdateName,
+  onShuffleSeats,
+  onTransferHost,
   onAddBot,
   onUpdateBotDifficulty,
   onRemovePlayer,
@@ -32,6 +53,8 @@ export function LobbyView({
   const { t } = useI18n();
   const [copiedMode, setCopiedMode] = useState<'code' | 'link' | null>(null);
   const [botDiff, setBotDiff] = useState<BotDifficulty>('medium');
+  const [qrOpen, setQrOpen] = useState(false);
+  const [editingName, setEditingName] = useState(room.name);
   const [error, setError] = useState<string | null>(null);
 
   const me = room.players.find((p) => p.id === room.myPlayerId);
@@ -55,11 +78,53 @@ export function LobbyView({
       | 'multiPlayNumbers'
       | 'jumpIn'
       | 'allowAutoPlay'
+      | 'chaosMode'
     >,
   ) => {
     if (!isHost) return;
     void onUpdateRules({ [key]: !room.rules[key] });
   };
+
+  const applyPreset = (preset: 'classic' | 'chaos' | 'blitz') => {
+    if (!isHost) return;
+    if (preset === 'classic') {
+      void onUpdateRules({
+        stackDraw2: true,
+        stackDraw4: false,
+        drawUntilPlayable: false,
+        sevenZeroSwap: false,
+        multiPlayNumbers: false,
+        jumpIn: false,
+        chaosMode: false,
+        botSpeed: 'normal',
+        turnTimerSeconds: 30,
+      });
+    } else if (preset === 'chaos') {
+      void onUpdateRules({
+        stackDraw2: true,
+        stackDraw4: true,
+        drawUntilPlayable: false,
+        sevenZeroSwap: true,
+        multiPlayNumbers: true,
+        jumpIn: true,
+        chaosMode: true,
+        botSpeed: 'normal',
+        turnTimerSeconds: 30,
+      });
+    } else {
+      void onUpdateRules({
+        stackDraw2: true,
+        stackDraw4: true,
+        multiPlayNumbers: true,
+        jumpIn: true,
+        chaosMode: false,
+        botSpeed: 'fast',
+        turnTimerSeconds: 15,
+      });
+    }
+  };
+
+  const team2v2Blocked = room.rules.gameMode === 'team2v2' && room.players.length !== 4;
 
   return (
     <>
@@ -67,9 +132,29 @@ export function LobbyView({
       <main className="mx-auto max-w-6xl px-4 py-6">
         {/* Top Room Header */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl">
-          <div>
-            <div className="flex items-center gap-2 text-sm font-medium text-slate-300">
-              <span>{t('roomCodeLabel')}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-300">
+              {isHost ? (
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={editingName}
+                  onChange={(e) => setEditingName(e.target.value)}
+                  onBlur={() => {
+                    if (editingName.trim() && editingName.trim() !== room.name) {
+                      void onUpdateName(editingName.trim());
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.target as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="rounded-xl border border-white/20 bg-black/45 px-3 py-1 font-display text-base font-black text-white outline-none focus:border-[#ffbe3d]"
+                />
+              ) : (
+                <span className="font-display text-lg font-black text-white">{room.name}</span>
+              )}
               <span
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold ${
                   room.isPublic
@@ -81,42 +166,50 @@ export function LobbyView({
                 {room.isPublic ? t('publicBadge') : t('privateBadge')}
               </span>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-2.5">
-              <span className="font-display tabular-nums text-3xl font-black tracking-widest text-[#ffbe3d]">
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="font-display tabular-nums text-2xl font-black tracking-widest text-[#ffbe3d]">
                 {room.code}
               </span>
               <button
                 type="button"
                 onClick={() => copyText(room.code, 'code')}
-                className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3 py-1.5 text-sm font-bold text-white hover:border-[#ffbe3d]"
+                className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3 py-1.5 text-xs font-bold text-white hover:border-[#ffbe3d]"
               >
                 {copiedMode === 'code' ? (
-                  <Check className="h-4 w-4 text-emerald-400" />
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
                 ) : (
-                  <Copy className="h-4 w-4" />
+                  <Copy className="h-3.5 w-3.5" />
                 )}
                 <span>{copiedMode === 'code' ? t('copied') : t('copyCode')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => copyText(inviteUrl, 'link')}
-                className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3 py-1.5 text-sm font-bold text-white hover:border-[#ffbe3d]"
+                className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3 py-1.5 text-xs font-bold text-white hover:border-[#ffbe3d]"
               >
                 {copiedMode === 'link' ? (
-                  <Check className="h-4 w-4 text-emerald-400" />
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
                 ) : (
-                  <Link2 className="h-4 w-4" />
+                  <Link2 className="h-3.5 w-3.5" />
                 )}
                 <span>{copiedMode === 'link' ? t('copied') : t('copyLink')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrOpen(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3 py-1.5 text-xs font-bold text-white hover:border-[#28d4f0]"
+              >
+                <QrCode className="h-3.5 w-3.5 text-[#28d4f0]" />
+                <span>{t('qrBtn')}</span>
               </button>
 
               {isHost && (
                 <button
                   type="button"
                   onClick={() => void onUpdateVisibility(!room.isPublic)}
-                  className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3 py-1.5 text-sm font-bold text-white hover:border-[#28d4f0]"
+                  className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3 py-1.5 text-xs font-bold text-white hover:border-[#28d4f0]"
                 >
-                  {room.isPublic ? <Globe className="h-4 w-4 text-[#28d4f0]" /> : <Lock className="h-4 w-4 text-[#ffbe3d]" />}
+                  {room.isPublic ? <Globe className="h-3.5 w-3.5 text-[#28d4f0]" /> : <Lock className="h-3.5 w-3.5 text-[#ffbe3d]" />}
                   <span>{room.isPublic ? t('publicRoom') : t('privateRoom')}</span>
                 </button>
               )}
@@ -143,9 +236,21 @@ export function LobbyView({
           {/* Left: Players + Bots */}
           <section className="space-y-4 rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-black text-white tabular-nums">
-                {t('playersTitle', { count: room.players.length })}
-              </h2>
+              <div className="flex items-center gap-2.5">
+                <h2 className="font-display text-xl font-black text-white tabular-nums">
+                  {t('playersTitle', { count: room.players.length })}
+                </h2>
+                {isHost && room.players.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => void onShuffleSeats()}
+                    className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-[#ffbe3d]"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                    <span>{t('shuffleSeats')}</span>
+                  </button>
+                )}
+              </div>
 
               {isHost && room.players.length < 8 && (
                 <div className="flex items-center gap-2">
@@ -171,61 +276,86 @@ export function LobbyView({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              {room.players.map((player) => (
-                <div
-                  key={player.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <AvatarPortrait avatar={player.avatar} size="sm" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate font-bold text-white">{player.displayName}</span>
-                        {player.id === room.myPlayerId && (
-                          <span className="text-xs font-bold text-[#ffbe3d]">({t('youTag')})</span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 text-xs font-semibold text-[#28d4f0]">
-                        <span>
-                          {player.isHost ? t('hostTag') : player.isBot ? t('botTag') : ''}
-                        </span>
-                        {player.wins > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-[#ffbe3d] tabular-nums">
-                            <Trophy className="h-3 w-3" />
-                            {player.wins}
+              {room.players.map((player, idx) => {
+                const teamLabel =
+                  room.rules.gameMode === 'team2v2' ? (idx % 2 === 0 ? 'A' : 'B') : null;
+                return (
+                  <div
+                    key={player.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <AvatarPortrait avatar={player.avatar} size="sm" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-bold text-white">{player.displayName}</span>
+                          {player.id === room.myPlayerId && (
+                            <span className="text-xs font-bold text-[#ffbe3d]">({t('youTag')})</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#28d4f0]">
+                          <span>
+                            {player.isHost ? t('hostTag') : player.isBot ? t('botTag') : ''}
                           </span>
-                        )}
+                          {teamLabel && (
+                            <span
+                              className={`rounded px-1.5 py-0.2 text-[10px] font-black ${
+                                teamLabel === 'A'
+                                  ? 'bg-[#28d4f0]/25 text-[#28d4f0]'
+                                  : 'bg-[#f97316]/25 text-[#ffbe3d]'
+                              }`}
+                            >
+                              {teamLabel === 'A' ? t('teamA') : t('teamB')}
+                            </span>
+                          )}
+                          {player.wins > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[#ffbe3d] tabular-nums">
+                              <Trophy className="h-3 w-3" />
+                              {player.wins}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {player.isBot && isHost && (
-                      <select
-                        value={player.botDifficulty ?? 'medium'}
-                        onChange={(e) =>
-                          void onUpdateBotDifficulty(player.id, e.target.value as BotDifficulty)
-                        }
-                        className="rounded-lg border border-white/20 bg-black/50 px-1.5 py-1 text-xs font-semibold text-white"
-                      >
-                        <option value="easy">{t('diffEasy')}</option>
-                        <option value="medium">{t('diffMedium')}</option>
-                        <option value="hard">{t('diffHard')}</option>
-                      </select>
-                    )}
-                    {isHost && player.id !== room.myPlayerId && (
-                      <button
-                        type="button"
-                        onClick={() => void onRemovePlayer(player.id)}
-                        title={t('kickBtn')}
-                        className="rounded-lg p-1.5 text-slate-300 hover:bg-red-500/25 hover:text-red-200"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {player.isBot && isHost && (
+                        <select
+                          value={player.botDifficulty ?? 'medium'}
+                          onChange={(e) =>
+                            void onUpdateBotDifficulty(player.id, e.target.value as BotDifficulty)
+                          }
+                          className="rounded-lg border border-white/20 bg-black/50 px-1.5 py-1 text-xs font-semibold text-white"
+                        >
+                          <option value="easy">{t('diffEasy')}</option>
+                          <option value="medium">{t('diffMedium')}</option>
+                          <option value="hard">{t('diffHard')}</option>
+                        </select>
+                      )}
+                      {isHost && !player.isBot && player.id !== room.myPlayerId && (
+                        <button
+                          type="button"
+                          onClick={() => void onTransferHost(player.id)}
+                          title={t('transferHost')}
+                          className="rounded-lg p-1.5 text-slate-300 hover:bg-[#ffbe3d]/20 hover:text-[#ffbe3d]"
+                        >
+                          <Crown className="h-4 w-4" />
+                        </button>
+                      )}
+                      {isHost && player.id !== room.myPlayerId && (
+                        <button
+                          type="button"
+                          onClick={() => void onRemovePlayer(player.id)}
+                          title={t('kickBtn')}
+                          className="rounded-lg p-1.5 text-slate-300 hover:bg-red-500/25 hover:text-red-200"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Start Game Footer */}
@@ -233,7 +363,7 @@ export function LobbyView({
               {isHost ? (
                 <button
                   type="button"
-                  disabled={room.players.length < 2}
+                  disabled={room.players.length < 2 || team2v2Blocked}
                   onClick={async () => {
                     setError(null);
                     try {
@@ -246,7 +376,11 @@ export function LobbyView({
                 >
                   <Play className="h-5 w-5 fill-current" />
                   <span>
-                    {room.players.length < 2 ? t('needTwoPlayers') : t('startGameBtn')}
+                    {team2v2Blocked
+                      ? t('TEAM_2V2_REQUIRES_4')
+                      : room.players.length < 2
+                        ? t('needTwoPlayers')
+                        : t('startGameBtn')}
                   </span>
                 </button>
               ) : (
@@ -257,14 +391,93 @@ export function LobbyView({
             </div>
           </section>
 
-          {/* Right: House Rules + Chat */}
+          {/* Right: Presets + House Rules + Chat */}
           <div className="space-y-6 lg:col-span-5">
             <section className="rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl">
-              <h2 className="mb-4 font-display text-xl font-black text-white">{t('rulesTitle')}</h2>
+              <h2 className="mb-3 font-display text-xl font-black text-white">{t('rulesTitle')}</h2>
+
+              {/* 1-Click Presets */}
+              {isHost && (
+                <div className="mb-3 rounded-2xl border border-white/15 bg-black/35 p-2.5">
+                  <div className="mb-1.5 text-xs font-bold text-slate-300">{t('presetsLabel')}</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applyPreset('classic')}
+                      className="rounded-xl bg-white/10 py-1.5 text-xs font-bold text-white hover:bg-[#ffbe3d] hover:text-[#0b0d12]"
+                    >
+                      {t('presetClassic')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset('chaos')}
+                      className="rounded-xl bg-purple-500/25 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500 hover:text-white"
+                    >
+                      {t('presetChaos')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset('blitz')}
+                      className="rounded-xl bg-[#28d4f0]/20 py-1.5 text-xs font-bold text-[#28d4f0] hover:bg-[#28d4f0] hover:text-[#0b0d12]"
+                    >
+                      {t('presetBlitz')}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-2.5">
+                {/* Game Mode & Target Score */}
+                <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
+                  <div className="mb-2 text-sm font-bold text-white">{t('gameModeLabel')}</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        ['ffa', 'modeFfa'],
+                        ['team2v2', 'modeTeam2v2'],
+                      ] as const
+                    ).map(([mode, labelKey]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => void onUpdateRules({ gameMode: mode })}
+                        className={`rounded-xl py-1.5 text-xs font-bold transition-colors ${
+                          room.rules.gameMode === mode
+                            ? 'bg-gradient-to-r from-[#28d4f0] to-[#0284c7] text-white'
+                            : 'bg-black/45 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {t(labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
+                  <div className="mb-2 text-sm font-bold text-white">{t('targetScoreLabel')}</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([0, 200, 500] as const).map((pts) => (
+                      <button
+                        key={pts}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => void onUpdateRules({ targetScore: pts })}
+                        className={`tabular-nums rounded-xl py-1.5 text-xs font-bold transition-colors ${
+                          room.rules.targetScore === pts
+                            ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                            : 'bg-black/45 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {pts === 0 ? t('targetSingle') : t('targetPts', { pts })}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {(
                   [
+                    ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
                     ['multiPlayNumbers', 'ruleMultiPlay', 'ruleMultiPlayDesc'],
                     ['jumpIn', 'ruleJumpIn', 'ruleJumpInDesc'],
                     ['stackDraw2', 'ruleStack2', 'ruleStack2Desc'],
@@ -355,6 +568,8 @@ export function LobbyView({
           </div>
         </div>
       </main>
+
+      <QrModal open={qrOpen} roomCode={room.code} onClose={() => setQrOpen(false)} />
     </>
   );
 }

@@ -91,8 +91,13 @@ export function useRoom(token: string | null) {
   }, []);
 
   const createRoom = useCallback(
-    (rules?: Partial<HouseRules>, isPublic = true) =>
-      emitAsync<{ code: string }>((s, cb) => s.emit('room:create', { rules, isPublic }, cb)),
+    (rules?: Partial<HouseRules>, isPublic = true, name?: string) =>
+      emitAsync<{ code: string }>((s, cb) => s.emit('room:create', { rules, isPublic, name }, cb)),
+    [emitAsync],
+  );
+
+  const quickPlay = useCallback(
+    () => emitAsync<{ code: string }>((s, cb) => s.emit('room:quick_play', cb)),
     [emitAsync],
   );
 
@@ -116,6 +121,23 @@ export function useRoom(token: string | null) {
   const updateVisibility = useCallback(
     (isPublic: boolean) =>
       emitAsync((s, cb) => s.emit('room:update_visibility', { isPublic }, cb)),
+    [emitAsync],
+  );
+
+  const updateRoomName = useCallback(
+    (name: string) =>
+      emitAsync((s, cb) => s.emit('room:update_name', { name }, cb)),
+    [emitAsync],
+  );
+
+  const shuffleSeats = useCallback(
+    () => emitAsync((s, cb) => s.emit('room:shuffle_seats', cb)),
+    [emitAsync],
+  );
+
+  const transferHost = useCallback(
+    (targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('room:transfer_host', { targetPlayerId }, cb)),
     [emitAsync],
   );
 
@@ -240,10 +262,14 @@ export function useRoom(token: string | null) {
     setTakenOver,
     connected,
     createRoom,
+    quickPlay,
     joinRoom,
     leaveRoom,
     updateRules,
     updateVisibility,
+    updateRoomName,
+    shuffleSeats,
+    transferHost,
     addBot,
     updateBotDifficulty,
     removePlayer,

@@ -57,6 +57,11 @@ const BURST_KEYS = new Set([
   'challenge_lost',
   'played_zero_rotate',
   'played_seven_swap',
+  'disruption_ban_color',
+  'disruption_double_draw',
+  'disruption_reverse_storm',
+  'disruption_gift_card',
+  'disruption_draw_all',
 ]);
 
 const SHAKE_KEYS = new Set([
@@ -170,8 +175,18 @@ export function ArenaCenter({
           ? '⚡ JUMP IN!'
           : summary.key === 'played_combo'
             ? `COMBO ×${summary.params?.count ?? 2}!`
-            : summary.key === 'played_skip'
-              ? 'SKIP!'
+            : summary.key === 'disruption_ban_color'
+              ? `🔒 BAN ${String(summary.params?.color ?? '').toUpperCase()}!`
+              : summary.key === 'disruption_double_draw'
+                ? '⚡ 2× DRAW!'
+                : summary.key === 'disruption_reverse_storm'
+                  ? '🌪️ REVERSE STORM!'
+                  : summary.key === 'disruption_gift_card'
+                    ? '🎁 GIFT SWAP!'
+                    : summary.key === 'disruption_draw_all'
+                      ? '💥 ALL +1!'
+                      : summary.key === 'played_skip'
+                        ? 'SKIP!'
           : summary.key === 'played_reverse'
             ? 'REVERSE!'
             : summary.key === 'played_draw2_stack' || summary.key === 'played_draw2_hit'

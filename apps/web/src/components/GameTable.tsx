@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Check, HelpCircle, Link2, LogOut, Volume2, VolumeX } from 'lucide-react';
+import { Bot, Check, Eye, HelpCircle, Link2, Lock, LogOut, Zap } from 'lucide-react';
 import type { Card, CardColor, EmoteBurst, SanitizedRoomState } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { soundEngine } from '../lib/sound.ts';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { ArenaCenter, type SeatDirection } from './ArenaCenter.tsx';
+import { AudioPopover } from './AudioPopover.tsx';
 import { SwapTargetModal, Wild4Prompt, WildColorModal } from './ActionOverlays.tsx';
 import { ChatAndEmotes } from './ChatAndEmotes.tsx';
 import { OpponentSeat } from './OpponentSeat.tsx';
 import { PlayerHand } from './PlayerHand.tsx';
 import { RulesModal } from './RulesModal.tsx';
 import { SpectatorBanner } from './SpectatorBanner.tsx';
+import { UnoCard } from './UnoCard.tsx';
 import { WinnerModal } from './WinnerModal.tsx';
 
 interface GameTableProps {
@@ -71,6 +73,7 @@ export function GameTable({
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [showTurnFlash, setShowTurnFlash] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [showPartnerPeek, setShowPartnerPeek] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [lastPlayOrigin, setLastPlayOrigin] = useState<SeatDirection>('top');
   const [drawFly, setDrawFly] = useState<{ key: number; target: SeatDirection } | null>(null);
@@ -184,26 +187,61 @@ export function GameTable({
     prevCountsRef.current = nextCounts;
   }, [game?.turnSeq, game?.topCard?.id]);
 
+  const me = room.players.find((p) => p.id === room.myPlayerId);
+  const partner = room.partnerId ? room.players.find((p) => p.id === room.partnerId) : undefined;
+  const mySpectator = room.spectators.find((s) => s.id === room.myPlayerId);
+  const winner = game ? room.players.find((p) => p.id === game.winnerId) : undefined;
+
+  const canPass = Boolean(
+    game &&
+      isMyTurn &&
+      game.phase === 'playing' &&
+      game.hasDrawnThisTurn &&
+      !room.rules.drawUntilPlayable,
+  );
+  const canCallUno = Boolean(
+    game &&
+      !room.isSpectator &&
+      me &&
+      game.phase !== 'finished' &&
+      ((isMyTurn && room.myHand.length === 2) || (room.myHand.length === 1 && !me.calledUno)),
+  );
+
+  const canDraw = Boolean(
+    game &&
+      isMyTurn &&
+      game.phase === 'playing' &&
+      (!game.hasDrawnThisTurn || room.rules.drawUntilPlayable || game.pendingDraw > 0),
+  );
+
+  // Desktop Keyboard Shortcuts (Space=Draw, U=UNO, P=Pass, Esc=Close Rules)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape') {
+        setRulesOpen(false);
+        return;
+      }
+      if (!game || game.phase === 'finished') return;
+      if (e.code === 'Space' && canDraw) {
+        e.preventDefault();
+        void onDrawCard();
+      } else if ((e.key === 'u' || e.key === 'U') && canCallUno) {
+        void onCallUno();
+      } else if ((e.key === 'p' || e.key === 'P') && canPass) {
+        void onPassTurn();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [game, canDraw, canCallUno, canPass, onDrawCard, onCallUno, onPassTurn]);
+
   if (!game) return null;
 
-  const me = room.players.find((p) => p.id === room.myPlayerId);
-  const mySpectator = room.spectators.find((s) => s.id === room.myPlayerId);
-  const winner = room.players.find((p) => p.id === game.winnerId);
-
-  const canPass =
-    isMyTurn && game.phase === 'playing' && game.hasDrawnThisTurn && !room.rules.drawUntilPlayable;
-  const canCallUno =
-    !room.isSpectator &&
-    Boolean(me) &&
-    game.phase !== 'finished' &&
-    ((isMyTurn && room.myHand.length === 2) || (room.myHand.length === 1 && !me?.calledUno));
-
-  const canDraw =
-    isMyTurn &&
-    game.phase === 'playing' &&
-    (!game.hasDrawnThisTurn || room.rules.drawUntilPlayable || game.pendingDraw > 0);
-
   const drawPromptActive = canDraw && (room.playableCardIds.length === 0 || game.pendingDraw > 0);
+  const bannedColor =
+    game.activeDisruption?.type === 'ban_color' ? game.activeDisruption.bannedColor : undefined;
 
   const topOpponents =
     opponents.length === 1
@@ -228,6 +266,10 @@ export function GameTable({
     setTimeout(() => setCopiedInvite(false), 1800);
   };
 
+  const bannedColorLabel = bannedColor
+    ? t(`color${bannedColor.charAt(0).toUpperCase()}${bannedColor.slice(1)}`)
+    : '';
+
   return (
     <div className="relative flex h-dvh w-full flex-col justify-between overflow-hidden select-none">
       <ArenaBackdrop activeColor={game.activeColor} />
@@ -244,7 +286,7 @@ export function GameTable({
 
       {/* Top HUD Row */}
       <div className="relative z-30 flex items-start justify-between gap-2 px-3 pt-2.5 sm:px-5 sm:pt-4">
-        {/* Top-Left Dark Glass HUD Pill */}
+        {/* Top-Left Dark Glass HUD Pill + Chaos Disruption Pill */}
         <div className="flex flex-col gap-1">
           <div className="relative overflow-hidden rounded-2xl border-2 border-white/80 bg-[#101218]/92 px-3 py-1.5 shadow-xl backdrop-blur-md sm:px-3.5">
             <div className="flex items-center gap-2">
@@ -285,6 +327,40 @@ export function GameTable({
             )}
           </div>
 
+          {/* Chaos Disruption Status Pill (like reference screenshot!) */}
+          {room.rules.chaosMode && (
+            <div className="flex flex-col gap-0.5 pl-0.5">
+              {game.activeDisruption ? (
+                <div className="inline-flex w-fit items-center gap-1.5 rounded-full border-2 border-white/75 bg-[#10131e]/92 px-3 py-1 text-[11px] font-black text-[#ffbe3d] shadow-lg sm:text-xs">
+                  {game.activeDisruption.type === 'ban_color' ? (
+                    <>
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {t('disruptionBanColor', {
+                          color: bannedColorLabel,
+                          turns: game.activeDisruption.turnsRemaining,
+                        })}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Zap className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {t('disruptionDoubleDraw', {
+                          turns: game.activeDisruption.turnsRemaining,
+                        })}
+                      </span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="inline-flex w-fit items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2.5 py-0.5 text-[10px] font-bold text-[#ffbe3d] tabular-nums">
+                  {t('nextDisruptionTurns', { turns: game.turnsUntilDisruption })}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 pl-1 text-[11px] font-semibold text-white/90 drop-shadow sm:text-xs">
             <span className="tabular-nums rounded-md border border-white/20 bg-black/55 px-2 py-0.5">
               {room.code}
@@ -304,10 +380,19 @@ export function GameTable({
                 {copiedInvite ? t('copied') : t('copyLink')}
               </span>
             </button>
-            {game.lastActionSummary && (
-              <span className="hidden max-w-xs truncate rounded-md bg-black/45 px-2 py-0.5 md:inline">
-                {t(`log_${game.lastActionSummary.key}`, game.lastActionSummary.params)}
-              </span>
+            {partner && (
+              <button
+                type="button"
+                onClick={() => setShowPartnerPeek((v) => !v)}
+                className={`flex items-center gap-1 rounded-md border px-2 py-0.5 font-bold ${
+                  showPartnerPeek
+                    ? 'border-[#28d4f0] bg-[#28d4f0] text-[#0b0d12]'
+                    : 'border-white/20 bg-black/55 text-[#28d4f0]'
+                }`}
+              >
+                <Eye className="h-3 w-3" />
+                <span>{t('partnerCards', { name: partner.displayName })}</span>
+              </button>
             )}
           </div>
         </div>
@@ -355,18 +440,7 @@ export function GameTable({
             {lang === 'th' ? 'TH' : 'EN'}
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? t('soundOff') : t('soundOn')}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/80 text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d]"
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-slate-300" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-[#ffbe3d]" />
-            )}
-          </button>
+          <AudioPopover muted={muted} onToggleMute={onToggleMute} />
 
           <button
             type="button"
@@ -379,6 +453,18 @@ export function GameTable({
           </button>
         </div>
       </div>
+
+      {/* 2v2 Partner Hand Peek Strip */}
+      {showPartnerPeek && partner && (
+        <div className="relative z-30 mx-auto mt-1 flex max-w-md items-center gap-1.5 overflow-x-auto rounded-2xl border-2 border-[#28d4f0]/60 bg-[#10131e]/92 px-3 py-2 shadow-xl">
+          <span className="shrink-0 text-xs font-bold text-[#28d4f0]">{partner.displayName}:</span>
+          {room.partnerHand.map((c) => (
+            <div key={c.id} className="shrink-0">
+              <UnoCard card={c} size="xs" />
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* "YOUR TURN!" Flash Banner */}
       {showTurnFlash && (
@@ -419,6 +505,7 @@ export function GameTable({
             key={opp.id}
             player={opp}
             compact
+            gameMode={room.rules.gameMode}
             isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
             isVulnerable={
               game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -436,6 +523,7 @@ export function GameTable({
           <OpponentSeat
             key={opp.id}
             player={opp}
+            gameMode={room.rules.gameMode}
             isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
             isVulnerable={
               game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -455,6 +543,7 @@ export function GameTable({
             <OpponentSeat
               key={opp.id}
               player={opp}
+              gameMode={room.rules.gameMode}
               isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
               isVulnerable={
                 game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -496,6 +585,7 @@ export function GameTable({
             <OpponentSeat
               key={opp.id}
               player={opp}
+              gameMode={room.rules.gameMode}
               isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
               isVulnerable={
                 game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -515,6 +605,7 @@ export function GameTable({
           me={me}
           hand={room.myHand}
           rules={room.rules}
+          bannedColor={bannedColor}
           playableCardIds={room.playableCardIds}
           jumpInCardIds={room.jumpInCardIds}
           isMyTurn={isMyTurn}
@@ -551,6 +642,14 @@ export function GameTable({
       <WinnerModal
         open={game.phase === 'finished'}
         winner={winner}
+        winningTeam={game.winningTeam}
+        lastRoundPoints={game.lastRoundPoints}
+        roundNumber={room.roundNumber}
+        targetScore={room.rules.targetScore}
+        teamScores={room.teamScores}
+        matchWinnerId={room.matchWinnerId}
+        matchWinnerTeam={room.matchWinnerTeam}
+        gameMode={room.rules.gameMode}
         players={room.players}
         isHost={Boolean(me?.isHost)}
         onRematch={() => void onRematch()}

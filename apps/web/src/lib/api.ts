@@ -1,4 +1,4 @@
-import type { AuthUser, PublicRoomSummary } from '@uno/shared';
+import type { AuthUser, CardBackSkin, LeaderboardEntry, PublicRoomSummary } from '@uno/shared';
 
 const TOKEN_KEY = 'uno_auth_token';
 
@@ -60,7 +60,7 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  updateProfile: (payload: { displayName?: string; avatar?: string }) =>
+  updateProfile: (payload: { displayName?: string; avatar?: string; cardBack?: CardBackSkin }) =>
     request<{ user: AuthUser }>('/api/auth/profile', {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -70,4 +70,5 @@ export const authApi = {
 
 export const roomsApi = {
   listPublic: () => request<{ rooms: PublicRoomSummary[] }>('/api/rooms'),
+  leaderboard: () => request<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard'),
 };

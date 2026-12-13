@@ -30,10 +30,14 @@ function UnoAppInner() {
     setTakenOver,
     connected,
     createRoom,
+    quickPlay,
     joinRoom,
     leaveRoom,
     updateRules,
     updateVisibility,
+    updateRoomName,
+    shuffleSeats,
+    transferHost,
     addBot,
     updateBotDifficulty,
     removePlayer,
@@ -103,8 +107,12 @@ function UnoAppInner() {
           user={user}
           activeRoomCode={activeRoomCode}
           connected={connected}
-          onCreateRoom={async (isPublic) => {
-            const res = await createRoom(undefined, isPublic);
+          onCreateRoom={async (isPublic, name) => {
+            const res = await createRoom(undefined, isPublic, name);
+            setActiveRoomCode(res.code);
+          }}
+          onQuickPlay={async () => {
+            const res = await quickPlay();
             setActiveRoomCode(res.code);
           }}
           onJoinRoom={async (code) => {
@@ -118,6 +126,9 @@ function UnoAppInner() {
           room={room}
           onUpdateRules={updateRules}
           onUpdateVisibility={updateVisibility}
+          onUpdateName={updateRoomName}
+          onShuffleSeats={shuffleSeats}
+          onTransferHost={transferHost}
           onAddBot={addBot}
           onUpdateBotDifficulty={updateBotDifficulty}
           onRemovePlayer={removePlayer}

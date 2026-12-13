@@ -21,7 +21,19 @@ function wrap<T = void>(
 export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket: IOSocket): void {
   socket.on('room:create', (payload, cb) => {
     wrap(cb, async () => {
-      const code = await manager.createRoom(socket, payload?.rules, payload?.isPublic ?? true);
+      const code = await manager.createRoom(
+        socket,
+        payload?.rules,
+        payload?.isPublic ?? true,
+        payload?.name,
+      );
+      return { code };
+    });
+  });
+
+  socket.on('room:quick_play', (cb) => {
+    wrap(cb, async () => {
+      const code = await manager.quickPlay(socket);
       return { code };
     });
   });
@@ -43,6 +55,18 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
 
   socket.on('room:update_visibility', (payload, cb) => {
     wrap(cb, () => manager.updateVisibility(socket, payload.isPublic));
+  });
+
+  socket.on('room:update_name', (payload, cb) => {
+    wrap(cb, () => manager.updateRoomName(socket, payload.name));
+  });
+
+  socket.on('room:shuffle_seats', (cb) => {
+    wrap(cb, () => manager.shuffleSeats(socket));
+  });
+
+  socket.on('room:transfer_host', (payload, cb) => {
+    wrap(cb, () => manager.transferHost(socket, payload.targetPlayerId));
   });
 
   socket.on('room:add_bot', (payload, cb) => {

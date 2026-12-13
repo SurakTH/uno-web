@@ -1,8 +1,11 @@
-import type { Card, CardColor } from '@uno/shared';
+import { Lock } from 'lucide-react';
+import type { Card, CardBackSkin, CardColor } from '@uno/shared';
 
 interface UnoCardProps {
   card?: Card;
   faceDown?: boolean;
+  cardBack?: CardBackSkin;
+  locked?: boolean;
   size?: 'xs' | 'sm' | 'hand' | 'md' | 'lg';
   playable?: boolean;
   disabled?: boolean;
@@ -10,6 +13,37 @@ interface UnoCardProps {
   onClick?: () => void;
   className?: string;
 }
+
+const BACK_SKINS: Record<
+  CardBackSkin,
+  { shell: string; oval: string; text: string }
+> = {
+  classic: {
+    shell: 'bg-[#101218]',
+    oval: 'bg-gradient-to-br from-[#ff3b30] to-[#b91c1c]',
+    text: 'text-[#ffd426]',
+  },
+  gold: {
+    shell: 'bg-gradient-to-br from-[#1f1708] to-[#0f0b03]',
+    oval: 'bg-gradient-to-br from-[#fde047] via-[#f59e0b] to-[#b45309]',
+    text: 'text-[#ffffff]',
+  },
+  cyber: {
+    shell: 'bg-gradient-to-br from-[#090d24] to-[#050614]',
+    oval: 'bg-gradient-to-br from-[#22d3ee] via-[#0284c7] to-[#6366f1]',
+    text: 'text-[#fef08a]',
+  },
+  sakura: {
+    shell: 'bg-gradient-to-br from-[#2d0c24] to-[#170612]',
+    oval: 'bg-gradient-to-br from-[#f9a8d4] via-[#ec4899] to-[#be185d]',
+    text: 'text-[#ffffff]',
+  },
+  galaxy: {
+    shell: 'bg-gradient-to-br from-[#1b0b38] via-[#0b061d] to-[#05030e]',
+    oval: 'bg-gradient-to-br from-[#a855f7] via-[#6d28d9] to-[#2563eb]',
+    text: 'text-[#fde047]',
+  },
+};
 
 const COLOR_STYLES: Record<CardColor | 'wild', { bg: string; shape: string }> = {
   red: { bg: 'bg-gradient-to-br from-[#ff3b30] via-[#e52521] to-[#a80f0c]', shape: '◆' },
@@ -125,6 +159,8 @@ function CenterArt({ value }: { value: Card['value'] }) {
 export function UnoCard({
   card,
   faceDown = false,
+  cardBack = 'classic',
+  locked = false,
   size = 'md',
   playable = false,
   disabled = false,
@@ -138,20 +174,21 @@ export function UnoCard({
     : 'shadow-[0_10px_22px_rgba(0,0,0,0.48)]';
 
   if (faceDown || !card) {
+    const skin = BACK_SKINS[cardBack] ?? BACK_SKINS.classic;
     return (
       <button
         type="button"
         onClick={onClick}
         disabled={!onClick || disabled}
-        className={`relative flex select-none items-center justify-center overflow-hidden border-[3px] border-white bg-[#101218] transition-transform duration-150 ${sizeCls} ${stackShadow} ${
+        className={`relative flex select-none items-center justify-center overflow-hidden border-[3px] border-white transition-transform duration-150 ${skin.shell} ${sizeCls} ${stackShadow} ${
           onClick && !disabled
             ? 'cursor-pointer hover:-translate-y-1.5 hover:ring-2 hover:ring-[#ffbe3d]'
             : 'cursor-default'
         } ${className}`}
       >
-        <div className="flex h-[68%] w-[86%] -rotate-[22deg] items-center justify-center rounded-[50%] bg-gradient-to-br from-[#ff3b30] to-[#b91c1c] shadow-inner">
+        <div className={`flex h-[68%] w-[86%] -rotate-[22deg] items-center justify-center rounded-[50%] shadow-inner ${skin.oval}`}>
           <span
-            className={`uno-back-logo font-display font-black tracking-tight text-[#ffd426] ${
+            className={`uno-back-logo font-display font-black tracking-tight ${skin.text} ${
               size === 'xs'
                 ? 'text-[9px] sm:text-[10px]'
                 : size === 'sm'
@@ -217,6 +254,15 @@ export function UnoCard({
         <span>{pip}</span>
         <span className="text-[9px] opacity-85">{style.shape}</span>
       </span>
+
+      {/* Banned Color Padlock Overlay (Chaos Mode) */}
+      {locked && (
+        <div className="pointer-events-none absolute inset-0 flex items-start justify-end bg-black/35 p-1">
+          <div className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#10131e] text-[#ffbe3d] shadow-md">
+            <Lock className="h-3.5 w-3.5" />
+          </div>
+        </div>
+      )}
     </button>
   );
 }

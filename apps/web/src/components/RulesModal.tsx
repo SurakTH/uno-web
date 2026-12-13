@@ -13,6 +13,7 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
   if (!open) return null;
 
   const items = [
+    ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
     ['multiPlayNumbers', 'ruleMultiPlay', 'ruleMultiPlayDesc'],
     ['jumpIn', 'ruleJumpIn', 'ruleJumpInDesc'],
     ['stackDraw2', 'ruleStack2', 'ruleStack2Desc'],
@@ -20,6 +21,15 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
     ['drawUntilPlayable', 'ruleDrawUntil', 'ruleDrawUntilDesc'],
     ['sevenZeroSwap', 'ruleSevenZero', 'ruleSevenZeroDesc'],
     ['allowAutoPlay', 'ruleAllowAutoPlay', 'ruleAllowAutoPlayDesc'],
+  ] as const;
+
+  const shortcuts = [
+    ['Space', 'keySpace'],
+    ['U', 'keyU'],
+    ['S', 'keyS'],
+    ['P', 'keyP'],
+    ['Enter', 'keyEnter'],
+    ['Esc', 'keyEsc'],
   ] as const;
 
   return (
@@ -63,6 +73,24 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
               </div>
             );
           })}
+
+          {/* Desktop Keyboard Shortcuts */}
+          <div className="pt-2">
+            <div className="mb-2 text-xs font-bold text-[#28d4f0]">{t('shortcutsTitle')}</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {shortcuts.map(([k, labelKey]) => (
+                <div
+                  key={k}
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs"
+                >
+                  <span className="text-slate-300">{t(labelKey)}</span>
+                  <kbd className="rounded bg-white/15 px-1.5 py-0.5 font-display font-bold text-[#ffbe3d]">
+                    {k}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>

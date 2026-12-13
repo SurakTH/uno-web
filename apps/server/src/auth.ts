@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
-import type { AuthUser } from '@uno/shared';
+import type { AuthUser, CardBackSkin } from '@uno/shared';
 import { config } from './config.js';
 import {
   deleteSession,
@@ -9,12 +9,21 @@ import {
   loadAccountByUsername,
   loadRoom,
   loadSession,
+  loadUserStats,
   saveAccount,
   saveSession,
   setUserActiveRoom,
 } from './redis.js';
 
 const DEFAULT_AVATARS = ['🦊', '🐼', '🐯', '🦁', '🐸', '🐙', '🦄', '🐝'];
+const VALID_CARD_BACKS: readonly CardBackSkin[] = ['classic', 'gold', 'cyber', 'sakura', 'galaxy'];
+
+function sanitizeCardBack(val: unknown): CardBackSkin {
+  if (typeof val === 'string' && (VALID_CARD_BACKS as readonly string[]).includes(val)) {
+    return val as CardBackSkin;
+  }
+  return 'classic';
+}
 
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -88,6 +97,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         username: null,
         displayName,
         avatar,
+        cardBack: sanitizeCardBack(req.body?.cardBack),
         isGuest: true,
       };
       const token = crypto.randomBytes(32).toString('hex');
@@ -119,6 +129,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
 
       const displayName = sanitizeDisplayName(req.body?.displayName, rawUsername);
       const avatar = sanitizeAvatar(req.body?.avatar);
+      const cardBack = sanitizeCardBack(req.body?.cardBack);
       const id = `user_${crypto.randomUUID()}`;
       const account = {
         id,
@@ -126,6 +137,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         passwordHash: hashPassword(password),
         displayName,
         avatar,
+        cardBack,
         createdAt: Date.now(),
       };
       await saveAccount(account);
@@ -135,6 +147,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         username: rawUsername,
         displayName,
         avatar,
+        cardBack,
         isGuest: false,
       };
       const token = crypto.randomBytes(32).toString('hex');
@@ -160,6 +173,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         username: account.username,
         displayName: account.displayName,
         avatar: account.avatar,
+        cardBack: account.cardBack ?? 'classic',
         isGuest: false,
       };
       const token = crypto.randomBytes(32).toString('hex');
@@ -184,7 +198,8 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         return;
       }
       const activeRoomCode = await resolveValidActiveRoom(user.id);
-      res.json({ user, activeRoomCode });
+      const stats = !user.isGuest ? await loadUserStats(user.id) : undefined;
+      res.json({ user: { ...user, stats }, activeRoomCode });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -207,6 +222,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         ...user,
         displayName: sanitizeDisplayName(req.body?.displayName, user.displayName),
         avatar: req.body?.avatar ? sanitizeAvatar(req.body.avatar) : user.avatar,
+        cardBack: req.body?.cardBack ? sanitizeCardBack(req.body.cardBack) : (user.cardBack ?? 'classic'),
       };
 
       const ttl = updated.isGuest ? config.guestSessionTtlSeconds : config.accountSessionTtlSeconds;
@@ -217,6 +233,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         if (account) {
           account.displayName = updated.displayName;
           account.avatar = updated.avatar;
+          account.cardBack = updated.cardBack;
           await saveAccount(account);
         }
       }

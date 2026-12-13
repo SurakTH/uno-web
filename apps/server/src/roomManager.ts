@@ -41,6 +41,7 @@ import {
   getUserActiveRoom,
   listPublicRoomCodes,
   loadRoom,
+  recordGameResult,
   removePublicRoom,
   saveRoom,
   setUserActiveRoom,
@@ -85,6 +86,8 @@ export class RoomManager {
   private botTimers = new Map<string, NodeJS.Timeout>(); // roomCode -> timer
   private catchTimers = new Map<string, NodeJS.Timeout>(); // roomCode -> timer
   private jumpInTimers = new Map<string, NodeJS.Timeout>(); // roomCode -> timer
+  private lastChatAt = new Map<string, number>(); // socketId -> ms
+  private lastEmoteAt = new Map<string, number>(); // socketId -> ms
 
   constructor(private readonly io: IOServer) {}
 
@@ -132,19 +135,53 @@ export class RoomManager {
     return loaded;
   }
 
-  private getBotDelayMs(speed: BotSpeed = 'normal'): number {
-    if (speed === 'fast') return 350 + Math.floor(Math.random() * 300);
-    if (speed === 'slow') return 1500 + Math.floor(Math.random() * 700);
-    return config.botMinDelayMs + Math.floor(Math.random() * (config.botMaxDelayMs - config.botMinDelayMs));
+  private getBotDelayMs(speed: BotSpeed = 'normal', isAutoPlayHuman = false): number {
+    // Human-like pacing so players can comfortably follow every card & reaction
+    const effective = isAutoPlayHuman && speed === 'fast' ? 'normal' : speed;
+    if (effective === 'fast') return 1300 + Math.floor(Math.random() * 600);
+    if (effective === 'slow') return 3800 + Math.floor(Math.random() * 1400);
+    return 2400 + Math.floor(Math.random() * 1200);
   }
 
-  private recordWinnerWin(room: RoomState): void {
+  private async handleRoundFinished(room: RoomState): Promise<void> {
     if (room.game?.phase !== 'finished' || !room.game.winnerId) return;
     room.status = 'finished';
     const winner = room.players.find((p) => p.id === room.game!.winnerId);
-    if (winner) {
+    const pts = room.game.lastRoundPoints ?? 0;
+    const winningTeam = room.game.winningTeam ?? null;
+
+    if (room.rules.gameMode === 'team2v2' && winningTeam) {
+      room.teamScores = room.teamScores ?? { A: 0, B: 0 };
+      room.teamScores[winningTeam] += pts;
+      for (const p of room.players) {
+        if (p.team === winningTeam) {
+          p.wins = (p.wins ?? 0) + 1;
+          p.score = (p.score ?? 0) + pts;
+        }
+      }
+      if (room.rules.targetScore > 0 && room.teamScores[winningTeam] >= room.rules.targetScore) {
+        room.matchWinnerTeam = winningTeam;
+      }
+    } else if (winner) {
       winner.wins = (winner.wins ?? 0) + 1;
+      winner.score = (winner.score ?? 0) + pts;
+      if (room.rules.targetScore > 0 && winner.score >= room.rules.targetScore) {
+        room.matchWinnerId = winner.id;
+      }
     }
+
+    // Persist stats for registered human accounts
+    await Promise.all(
+      room.players
+        .filter((p) => !p.isBot && !p.id.startsWith('guest_'))
+        .map((p) => {
+          const didWin =
+            room.rules.gameMode === 'team2v2' && winningTeam
+              ? p.team === winningTeam
+              : p.id === winner?.id;
+          return recordGameResult(p.id, didWin, didWin ? pts : 0).catch(() => undefined);
+        }),
+    );
   }
 
   private async persistAndBroadcast(room: RoomState, sfx?: string): Promise<void> {
@@ -212,14 +249,15 @@ export class RoomManager {
 
     // Bot turn scheduler
     if (currentPlayer && (currentPlayer.isBot || currentPlayer.botControlled)) {
-      const delay = this.getBotDelayMs(room.rules.botSpeed);
+      const isAutoPlayHuman = !currentPlayer.isBot && currentPlayer.botControlled;
+      const delay = this.getBotDelayMs(room.rules.botSpeed, isAutoPlayHuman);
       const botTimer = setTimeout(() => {
         void this.executeBotTurn(room.code, expectedSeq);
       }, delay);
       this.botTimers.set(room.code, botTimer);
     }
 
-    // Bot Jump-In scheduler (give human players a 1.1–2.2s window first)
+    // Bot Jump-In scheduler (give human players a 1.8–3.2s window first)
     if (room.rules.jumpIn && room.game.phase === 'playing' && room.game.pendingDraw === 0) {
       const candidateBots = room.players.filter(
         (p, idx) => idx !== room.game!.currentPlayerIndex && (p.isBot || p.botControlled),
@@ -228,7 +266,7 @@ export class RoomManager {
         const diff = bot.botDifficulty ?? 'medium';
         const cardId = findBotJumpIn(room.players, room.game, room.rules, bot.id, diff);
         if (cardId) {
-          const jumpDelay = 1100 + Math.floor(Math.random() * 1100);
+          const jumpDelay = 1800 + Math.floor(Math.random() * 1400);
           const jumpTimer = setTimeout(() => {
             void this.executeBotJumpIn(room.code, expectedSeq, bot.id, cardId);
           }, jumpDelay);
@@ -238,7 +276,7 @@ export class RoomManager {
       }
     }
 
-    // Bot UNO catch scheduler
+    // Bot UNO catch scheduler (2.8–4.5s reaction window)
     if (room.game.unoVulnerablePlayerId) {
       const vulnerableId = room.game.unoVulnerablePlayerId;
       const activeBots = room.players.filter(
@@ -248,7 +286,7 @@ export class RoomManager {
         const catcher = activeBots[Math.floor(Math.random() * activeBots.length)];
         const diff = catcher.botDifficulty ?? 'medium';
         if (shouldBotCatchUno(diff)) {
-          const catchDelay = 2200 + Math.floor(Math.random() * 1400);
+          const catchDelay = 2800 + Math.floor(Math.random() * 1700);
           const catchTimer = setTimeout(() => {
             void this.executeBotCatch(room.code, expectedSeq, catcher.id, vulnerableId);
           }, catchDelay);
@@ -295,7 +333,7 @@ export class RoomManager {
       room.players = res.players;
       room.game = res.game;
       this.pushLog(room, res.log);
-      this.recordWinnerWin(room);
+      await this.handleRoundFinished(room);
       await this.persistAndBroadcast(room, res.sfx);
       this.scheduleTurnAndBots(room);
     } catch {
@@ -360,7 +398,7 @@ export class RoomManager {
       room.players = res.players;
       room.game = res.game;
       this.pushLog(room, res.log);
-      this.recordWinnerWin(room);
+      await this.handleRoundFinished(room);
       await this.persistAndBroadcast(room, res.sfx);
       this.scheduleTurnAndBots(room);
     } catch (err) {
@@ -416,6 +454,7 @@ export class RoomManager {
     socket: IOSocket,
     rulesPatch?: Partial<HouseRules>,
     isPublic = true,
+    rawName?: string,
   ): Promise<string> {
     const user = this.socketToUser.get(socket.id);
     if (!user) throw new Error('Unauthorized');
@@ -433,10 +472,14 @@ export class RoomManager {
       ...rulesPatch,
     };
 
+    const trimmedName = rawName?.trim().slice(0, 32);
+    const roomName = trimmedName || `${user.displayName}'s Table`;
+
     const hostSeat: PlayerSeat = {
       id: user.id,
       displayName: user.displayName,
       avatar: user.avatar,
+      cardBack: user.cardBack ?? 'classic',
       isBot: false,
       isHost: true,
       connected: true,
@@ -444,16 +487,22 @@ export class RoomManager {
       hand: [],
       calledUno: false,
       wins: 0,
+      score: 0,
     };
 
     const room: RoomState = {
       code,
+      name: roomName,
       isPublic,
       status: 'lobby',
       rules,
       players: [hostSeat],
       spectators: [],
       game: null,
+      roundNumber: 1,
+      teamScores: { A: 0, B: 0 },
+      matchWinnerId: null,
+      matchWinnerTeam: null,
       chat: [],
       eventLog: [makeLog('room_created', { player: user.displayName })],
       createdAt: Date.now(),
@@ -468,6 +517,52 @@ export class RoomManager {
     }
     await this.persistAndBroadcast(room);
     return code;
+  }
+
+  async quickPlay(socket: IOSocket): Promise<string> {
+    const user = this.socketToUser.get(socket.id);
+    if (!user) throw new Error('Unauthorized');
+    const code = await this.createRoom(socket, undefined, false, `${user.displayName} vs Bots`);
+    await this.addBot(socket, 'easy');
+    await this.addBot(socket, 'medium');
+    await this.addBot(socket, 'hard');
+    await this.startGame(socket);
+    return code;
+  }
+
+  async updateRoomName(socket: IOSocket, rawName: string): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'lobby') throw new Error('Can only rename room in lobby');
+    const cleaned = rawName.trim().slice(0, 32);
+    if (!cleaned) return;
+    room.name = cleaned;
+    await this.persistAndBroadcast(room);
+  }
+
+  async shuffleSeats(socket: IOSocket): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'lobby') throw new Error('Can only shuffle seats in lobby');
+    for (let i = room.players.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [room.players[i], room.players[j]] = [room.players[j], room.players[i]];
+    }
+    await this.persistAndBroadcast(room);
+  }
+
+  async transferHost(socket: IOSocket, targetPlayerId: string): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'lobby') throw new Error('Can only transfer host in lobby');
+    if (targetPlayerId === user.id) return;
+    const target = room.players.find((p) => p.id === targetPlayerId && !p.isBot);
+    if (!target) throw new Error('Target must be a human player');
+    for (const p of room.players) {
+      p.isHost = p.id === target.id;
+    }
+    this.pushLog(room, makeLog('host_transferred', { player: target.displayName }));
+    await this.persistAndBroadcast(room);
   }
 
   async updateVisibility(socket: IOSocket, isPublic: boolean): Promise<void> {
@@ -496,6 +591,7 @@ export class RoomManager {
       if (!host) continue;
       summaries.push({
         code: room.code,
+        name: room.name || `UNO #${room.code}`,
         status: room.status,
         hostName: host.displayName,
         hostAvatar: host.avatar,
@@ -534,6 +630,7 @@ export class RoomManager {
       existingSeat.botControlled = false;
       existingSeat.displayName = user.displayName;
       existingSeat.avatar = user.avatar;
+      existingSeat.cardBack = user.cardBack ?? existingSeat.cardBack ?? 'classic';
       await socket.join(code);
       this.socketToRoom.set(socket.id, code);
       await setUserActiveRoom(user.id, code);
@@ -562,12 +659,15 @@ export class RoomManager {
         id: user.id,
         displayName: user.displayName,
         avatar: user.avatar,
+        cardBack: user.cardBack ?? 'classic',
         isBot: false,
         isHost: false,
         connected: true,
         botControlled: false,
         hand: [],
         calledUno: false,
+        wins: 0,
+        score: 0,
       });
       this.pushLog(room, makeLog('player_joined', { player: user.displayName }));
     } else {
@@ -712,6 +812,7 @@ export class RoomManager {
     if (seat) {
       seat.displayName = user.displayName;
       seat.avatar = user.avatar;
+      seat.cardBack = user.cardBack ?? 'classic';
       changed = true;
     }
     const spec = room.spectators.find((s) => s.id === user.id);
@@ -858,6 +959,18 @@ export class RoomManager {
     this.promoteQueuedSpectators(room);
     if (room.players.length < 2) throw new Error('NEED_TWO_PLAYERS');
 
+    if (room.matchWinnerId || room.matchWinnerTeam) {
+      room.roundNumber = 1;
+      room.teamScores = { A: 0, B: 0 };
+      room.matchWinnerId = null;
+      room.matchWinnerTeam = null;
+      for (const p of room.players) {
+        p.score = 0;
+      }
+    } else {
+      room.roundNumber = (room.roundNumber ?? 1) + 1;
+    }
+
     const res = startNewGame(room.players, room.rules);
     room.players = res.players;
     room.game = res.game;
@@ -875,10 +988,16 @@ export class RoomManager {
 
     room.status = 'lobby';
     room.game = null;
+    room.roundNumber = 1;
+    room.teamScores = { A: 0, B: 0 };
+    room.matchWinnerId = null;
+    room.matchWinnerTeam = null;
     for (const p of room.players) {
       p.hand = [];
       p.calledUno = false;
       p.botControlled = false;
+      p.score = 0;
+      p.team = undefined;
     }
     await this.persistAndBroadcast(room);
   }
@@ -899,7 +1018,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
-    this.recordWinnerWin(room);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -916,7 +1035,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
-    this.recordWinnerWin(room);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -929,7 +1048,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
-    this.recordWinnerWin(room);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -1034,6 +1153,11 @@ export class RoomManager {
 
   async sendChat(socket: IOSocket, rawText: string): Promise<void> {
     const { user, room } = this.requireContext(socket);
+    const now = Date.now();
+    if (now - (this.lastChatAt.get(socket.id) ?? 0) < 800) {
+      return;
+    }
+    this.lastChatAt.set(socket.id, now);
     const text = rawText.trim().slice(0, 240);
     if (!text) return;
 
@@ -1052,6 +1176,11 @@ export class RoomManager {
 
   async sendEmote(socket: IOSocket, rawEmoji: string): Promise<void> {
     const { user, room } = this.requireContext(socket);
+    const now = Date.now();
+    if (now - (this.lastEmoteAt.get(socket.id) ?? 0) < 1200) {
+      return;
+    }
+    this.lastEmoteAt.set(socket.id, now);
     const emoji = rawEmoji.trim().slice(0, 8);
     if (!emoji) return;
 

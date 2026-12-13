@@ -1,11 +1,19 @@
-import { RotateCcw, Trophy } from 'lucide-react';
-import type { SanitizedPlayerSeat } from '@uno/shared';
+import { Crown, RotateCcw, Trophy } from 'lucide-react';
+import type { SanitizedPlayerSeat, TargetScore } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 
 interface WinnerModalProps {
   open: boolean;
   winner: SanitizedPlayerSeat | undefined;
+  winningTeam: 'A' | 'B' | null;
+  lastRoundPoints: number;
+  roundNumber: number;
+  targetScore: TargetScore;
+  teamScores: { A: number; B: number };
+  matchWinnerId: string | null;
+  matchWinnerTeam: 'A' | 'B' | null;
+  gameMode: 'ffa' | 'team2v2';
   players: SanitizedPlayerSeat[];
   isHost: boolean;
   onRematch: () => void;
@@ -18,6 +26,14 @@ const CONFETTI_COLORS = ['#ff3b30', '#38a3ff', '#5de04c', '#ffe23b', '#ffbe3d', 
 export function WinnerModal({
   open,
   winner,
+  winningTeam,
+  lastRoundPoints,
+  roundNumber,
+  targetScore,
+  teamScores,
+  matchWinnerId,
+  matchWinnerTeam,
+  gameMode,
   players,
   isHost,
   onRematch,
@@ -27,7 +43,10 @@ export function WinnerModal({
   const { t } = useI18n();
   if (!open || !winner) return null;
 
-  const sorted = [...players].sort((a, b) => a.cardCount - b.cardCount);
+  const isMatchOver = targetScore === 0 || Boolean(matchWinnerId || matchWinnerTeam);
+  const sorted = [...players].sort((a, b) =>
+    targetScore > 0 ? b.score - a.score : a.cardCount - b.cardCount,
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/75 p-4 backdrop-blur-sm">
@@ -47,40 +66,90 @@ export function WinnerModal({
         ))}
       </div>
 
-      <div className="relative z-10 w-full max-w-md rounded-3xl border-2 border-white/35 bg-[#10131e]/95 p-6 text-center shadow-2xl">
+      <div className="relative z-10 max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-white/35 bg-[#10131e]/95 p-6 text-center shadow-2xl">
         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-white/80 bg-gradient-to-br from-[#ffbe3d] to-[#f97316] text-[#0b0d12] shadow-lg">
-          <Trophy className="h-8 w-8" />
+          {isMatchOver && targetScore > 0 ? <Crown className="h-8 w-8" /> : <Trophy className="h-8 w-8" />}
         </div>
-        <h2 className="font-display text-2xl font-black text-white">{t('winnerTitle')}</h2>
+
+        {targetScore > 0 && (
+          <div className="mb-1 text-xs font-bold text-[#28d4f0]">
+            {isMatchOver ? t('matchChampion') : t('roundLabel', { round: roundNumber })}
+          </div>
+        )}
+
+        <h2 className="font-display text-2xl font-black text-white">
+          {gameMode === 'team2v2' && winningTeam
+            ? `${winningTeam === 'A' ? t('teamA') : t('teamB')} ${t('winnerTitle')}`
+            : t('winnerTitle')}
+        </h2>
         <p className="mt-1 text-base font-semibold text-[#ffbe3d]">
           {t('winnerSubtitle', { name: winner.displayName })}
         </p>
 
-        <div className="mt-5 space-y-2 text-left">
-          {sorted.map((p, idx) => (
-            <div
-              key={p.id}
-              className={`flex items-center justify-between rounded-2xl px-3.5 py-2 ${
-                p.id === winner.id
-                  ? 'border-2 border-[#ffbe3d] bg-[#ffbe3d]/15'
-                  : 'border border-white/10 bg-white/5'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="tabular-nums text-sm font-black text-slate-300">#{idx + 1}</span>
-                <AvatarPortrait avatar={p.avatar} size="xs" />
-                <span className="font-bold text-white">{p.displayName}</span>
-                {p.wins > 0 && (
-                  <span className="rounded bg-[#ffbe3d]/20 px-1.5 py-0.5 text-[10px] font-black text-[#ffbe3d] tabular-nums">
-                    🏆 {p.wins}
+        {lastRoundPoints > 0 && (
+          <div className="mt-2 inline-block rounded-full bg-emerald-500/20 px-3 py-0.5 font-display text-xs font-black text-emerald-300 tabular-nums">
+            {t('pointsEarned', { pts: lastRoundPoints })}
+          </div>
+        )}
+
+        {/* 2v2 Team Score Summary */}
+        {gameMode === 'team2v2' && targetScore > 0 && (
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <div className="rounded-2xl border border-[#28d4f0]/40 bg-[#28d4f0]/10 p-2.5">
+              <div className="text-xs font-bold text-[#28d4f0]">{t('teamA')}</div>
+              <div className="font-display text-xl font-black text-white tabular-nums">
+                {teamScores.A} / {targetScore}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/10 p-2.5">
+              <div className="text-xs font-bold text-[#ffbe3d]">{t('teamB')}</div>
+              <div className="font-display text-xl font-black text-white tabular-nums">
+                {teamScores.B} / {targetScore}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 space-y-2 text-left">
+          {sorted.map((p, idx) => {
+            const pct = targetScore > 0 ? Math.min(100, Math.round((p.score / targetScore) * 100)) : 0;
+            return (
+              <div
+                key={p.id}
+                className={`rounded-2xl px-3.5 py-2 ${
+                  p.id === winner.id || (gameMode === 'team2v2' && p.team === winningTeam)
+                    ? 'border-2 border-[#ffbe3d] bg-[#ffbe3d]/15'
+                    : 'border border-white/10 bg-white/5'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="tabular-nums text-sm font-black text-slate-300">#{idx + 1}</span>
+                    <AvatarPortrait avatar={p.avatar} size="xs" />
+                    <span className="font-bold text-white">{p.displayName}</span>
+                    {p.wins > 0 && (
+                      <span className="rounded bg-[#ffbe3d]/20 px-1.5 py-0.5 text-[10px] font-black text-[#ffbe3d] tabular-nums">
+                        🏆 {p.wins}
+                      </span>
+                    )}
+                  </div>
+                  <span className="tabular-nums rounded-lg bg-white px-2 py-0.5 text-xs font-black text-[#0b0d12]">
+                    {targetScore > 0
+                      ? `${p.score} / ${targetScore}`
+                      : t('cardsLeft', { count: p.cardCount })}
                   </span>
+                </div>
+                {targetScore > 0 && gameMode === 'ffa' && (
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#ffbe3d] to-[#f97316]"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
                 )}
               </div>
-              <span className="tabular-nums rounded-lg bg-white px-2 py-0.5 text-xs font-black text-[#0b0d12]">
-                {t('cardsLeft', { count: p.cardCount })}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="mt-6 space-y-2.5">
@@ -92,7 +161,13 @@ export function WinnerModal({
                 className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.02]"
               >
                 <RotateCcw className="h-4 w-4" />
-                <span>{t('rematchBtn')}</span>
+                <span>
+                  {isMatchOver
+                    ? targetScore > 0
+                      ? t('newMatchBtn')
+                      : t('rematchBtn')
+                    : t('nextRoundBtn')}
+                </span>
               </button>
               <button
                 type="button"

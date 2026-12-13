@@ -14,6 +14,39 @@ export interface Card {
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 export type BotSpeed = 'slow' | 'normal' | 'fast';
+export type GameMode = 'ffa' | 'team2v2';
+export type TargetScore = 0 | 200 | 500;
+export type CardBackSkin = 'classic' | 'gold' | 'cyber' | 'sakura' | 'galaxy';
+
+export type DisruptionType =
+  | 'ban_color'
+  | 'double_draw'
+  | 'reverse_storm'
+  | 'gift_card'
+  | 'chaos_draw_all';
+
+export interface ActiveDisruption {
+  type: DisruptionType;
+  bannedColor?: CardColor;
+  turnsRemaining: number;
+}
+
+export interface UserStats {
+  gamesPlayed: number;
+  gamesWon: number;
+  currentStreak: number;
+  bestStreak: number;
+  highestRoundScore: number;
+}
+
+export interface LeaderboardEntry {
+  userId: string;
+  displayName: string;
+  avatar: string;
+  wins: number;
+  gamesPlayed: number;
+  bestStreak: number;
+}
 
 export interface HouseRules {
   stackDraw2: boolean;
@@ -25,6 +58,9 @@ export interface HouseRules {
   allowAutoPlay: boolean;
   botSpeed: BotSpeed;
   turnTimerSeconds: 0 | 15 | 30 | 60;
+  gameMode: GameMode;
+  targetScore: TargetScore;
+  chaosMode: boolean;
 }
 
 export type GamePhase =
@@ -40,6 +76,7 @@ export interface PlayerSeat {
   id: string;
   displayName: string;
   avatar: string;
+  cardBack?: CardBackSkin;
   isBot: boolean;
   botDifficulty?: BotDifficulty;
   isHost: boolean;
@@ -48,6 +85,8 @@ export interface PlayerSeat {
   hand: Card[];
   calledUno: boolean;
   wins?: number;
+  team?: 'A' | 'B';
+  score?: number;
 }
 
 export interface Spectator {
@@ -91,6 +130,10 @@ export interface GameState {
   wild4CanChallenge: boolean;
   unoVulnerablePlayerId: string | null;
   winnerId: string | null;
+  winningTeam?: 'A' | 'B' | null;
+  lastRoundPoints?: number;
+  activeDisruption?: ActiveDisruption | null;
+  turnsUntilDisruption?: number;
   turnSeq: number;
   turnDeadlineMs: number | null;
   lastActionSummary: GameLogEntry | null;
@@ -98,12 +141,17 @@ export interface GameState {
 
 export interface RoomState {
   code: string;
+  name?: string;
   isPublic?: boolean;
   status: RoomStatus;
   rules: HouseRules;
   players: PlayerSeat[];
   spectators: Spectator[];
   game: GameState | null;
+  roundNumber?: number;
+  teamScores?: { A: number; B: number };
+  matchWinnerId?: string | null;
+  matchWinnerTeam?: 'A' | 'B' | null;
   chat: ChatMessage[];
   eventLog: GameLogEntry[];
   createdAt: number;
@@ -112,6 +160,7 @@ export interface RoomState {
 
 export interface PublicRoomSummary {
   code: string;
+  name: string;
   status: RoomStatus;
   hostName: string;
   hostAvatar: string;
@@ -126,6 +175,7 @@ export interface SanitizedPlayerSeat {
   id: string;
   displayName: string;
   avatar: string;
+  cardBack: CardBackSkin;
   isBot: boolean;
   botDifficulty?: BotDifficulty;
   isHost: boolean;
@@ -134,6 +184,8 @@ export interface SanitizedPlayerSeat {
   cardCount: number;
   calledUno: boolean;
   wins: number;
+  team?: 'A' | 'B';
+  score: number;
 }
 
 export interface SanitizedGameState {
@@ -152,6 +204,10 @@ export interface SanitizedGameState {
   wild4CanChallenge: boolean;
   unoVulnerablePlayerId: string | null;
   winnerId: string | null;
+  winningTeam: 'A' | 'B' | null;
+  lastRoundPoints: number;
+  activeDisruption: ActiveDisruption | null;
+  turnsUntilDisruption: number;
   turnSeq: number;
   turnDeadlineMs: number | null;
   lastActionSummary: GameLogEntry | null;
@@ -159,14 +215,21 @@ export interface SanitizedGameState {
 
 export interface SanitizedRoomState {
   code: string;
+  name: string;
   isPublic: boolean;
   status: RoomStatus;
   rules: HouseRules;
   players: SanitizedPlayerSeat[];
   spectators: Spectator[];
   game: SanitizedGameState | null;
+  roundNumber: number;
+  teamScores: { A: number; B: number };
+  matchWinnerId: string | null;
+  matchWinnerTeam: 'A' | 'B' | null;
   myPlayerId: string;
   myHand: Card[];
+  partnerId: string | null;
+  partnerHand: Card[];
   playableCardIds: string[];
   jumpInCardIds: string[];
   isSpectator: boolean;
@@ -179,7 +242,9 @@ export interface AuthUser {
   username: string | null;
   displayName: string;
   avatar: string;
+  cardBack?: CardBackSkin;
   isGuest: boolean;
+  stats?: UserStats;
 }
 
 export interface EmoteBurst {
@@ -198,7 +263,10 @@ export interface ActionResponse<T = void> {
 
 export interface ClientToServerEvents {
   'room:create': (
-    payload: { rules?: Partial<HouseRules>; isPublic?: boolean },
+    payload: { rules?: Partial<HouseRules>; isPublic?: boolean; name?: string },
+    cb: (res: ActionResponse<{ code: string }>) => void,
+  ) => void;
+  'room:quick_play': (
     cb: (res: ActionResponse<{ code: string }>) => void,
   ) => void;
   'room:join': (
@@ -212,6 +280,15 @@ export interface ClientToServerEvents {
   ) => void;
   'room:update_visibility': (
     payload: { isPublic: boolean },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
+  'room:update_name': (
+    payload: { name: string },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
+  'room:shuffle_seats': (cb?: (res: ActionResponse) => void) => void;
+  'room:transfer_host': (
+    payload: { targetPlayerId: string },
     cb?: (res: ActionResponse) => void,
   ) => void;
   'room:add_bot': (

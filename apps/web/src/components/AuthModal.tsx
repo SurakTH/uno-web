@@ -1,22 +1,35 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import type { AuthUser } from '@uno/shared';
+import type { AuthUser, CardBackSkin } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
+import { UnoCard } from './UnoCard.tsx';
 
 const AVATARS = ['🦊', '🐼', '🐯', '🦁', '🐸', '🐙', '🦄', '👾'];
+const CARD_BACK_SKINS: Array<{ id: CardBackSkin; labelKey: string }> = [
+  { id: 'classic', labelKey: 'skinClassic' },
+  { id: 'gold', labelKey: 'skinGold' },
+  { id: 'cyber', labelKey: 'skinCyber' },
+  { id: 'sakura', labelKey: 'skinSakura' },
+  { id: 'galaxy', labelKey: 'skinGalaxy' },
+];
 
 interface AuthModalProps {
   open: boolean;
   user: AuthUser | null;
   onClose: () => void;
-  onUpdateProfile: (payload: { displayName?: string; avatar?: string }) => Promise<unknown>;
+  onUpdateProfile: (payload: {
+    displayName?: string;
+    avatar?: string;
+    cardBack?: CardBackSkin;
+  }) => Promise<unknown>;
   onLogin: (username: string, password: string) => Promise<unknown>;
   onRegister: (payload: {
     username: string;
     password: string;
     displayName?: string;
     avatar?: string;
+    cardBack?: CardBackSkin;
   }) => Promise<unknown>;
   onLogout: () => Promise<void>;
 }
@@ -34,10 +47,19 @@ export function AuthModal({
   const [tab, setTab] = useState<'profile' | 'login' | 'register'>('profile');
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [avatar, setAvatar] = useState(user?.avatar ?? '🦊');
+  const [cardBack, setCardBack] = useState<CardBackSkin>(user?.cardBack ?? 'classic');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setDisplayName(user.displayName);
+      setAvatar(user.avatar);
+      setCardBack(user.cardBack ?? 'classic');
+    }
+  }, [user]);
 
   if (!open) return null;
 
@@ -54,7 +76,11 @@ export function AuthModal({
     setError(null);
     setBusy(true);
     try {
-      await onUpdateProfile({ displayName: displayName.trim() || user?.displayName, avatar });
+      await onUpdateProfile({
+        displayName: displayName.trim() || user?.displayName,
+        avatar,
+        cardBack,
+      });
       onClose();
     } catch (err) {
       setError(mapError((err as Error).message));
@@ -82,7 +108,13 @@ export function AuthModal({
     setError(null);
     setBusy(true);
     try {
-      await onRegister({ username, password, displayName: displayName.trim() || username, avatar });
+      await onRegister({
+        username,
+        password,
+        displayName: displayName.trim() || username,
+        avatar,
+        cardBack,
+      });
       onClose();
     } catch (err) {
       setError(mapError((err as Error).message));
@@ -91,9 +123,14 @@ export function AuthModal({
     }
   };
 
+  const winRate =
+    user?.stats && user.stats.gamesPlayed > 0
+      ? Math.round((user.stats.gamesWon / user.stats.gamesPlayed) * 100)
+      : 0;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-3xl border-2 border-white/30 bg-[#10131e]/95 p-6 shadow-2xl">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-white/30 bg-[#10131e]/95 p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-xl font-black text-white">{t('accountBtn')}</h2>
           <button
@@ -105,6 +142,36 @@ export function AuthModal({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Persistent Stats Strip for Registered Users */}
+        {user && !user.isGuest && user.stats && (
+          <div className="mb-4 grid grid-cols-4 gap-1.5 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/10 p-2.5 text-center">
+            <div>
+              <div className="font-display text-base font-black text-white tabular-nums">
+                {user.stats.gamesPlayed}
+              </div>
+              <div className="text-[10px] text-slate-300">{t('statGames')}</div>
+            </div>
+            <div>
+              <div className="font-display text-base font-black text-[#ffbe3d] tabular-nums">
+                {user.stats.gamesWon}
+              </div>
+              <div className="text-[10px] text-slate-300">{t('statWins')}</div>
+            </div>
+            <div>
+              <div className="font-display text-base font-black text-[#28d4f0] tabular-nums">
+                {winRate}%
+              </div>
+              <div className="text-[10px] text-slate-300">{t('statWinRate')}</div>
+            </div>
+            <div>
+              <div className="font-display text-base font-black text-emerald-300 tabular-nums">
+                {user.stats.bestStreak}
+              </div>
+              <div className="text-[10px] text-slate-300">{t('statStreak')}</div>
+            </div>
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="mb-5 grid grid-cols-3 rounded-xl border border-white/15 bg-black/45 p-1 text-sm font-bold">
@@ -185,6 +252,29 @@ export function AuthModal({
                     }`}
                   >
                     <AvatarPortrait avatar={av} size="sm" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-300">
+                {t('cardBackLabel')}
+              </label>
+              <div className="grid grid-cols-5 gap-2">
+                {CARD_BACK_SKINS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setCardBack(s.id)}
+                    className={`flex flex-col items-center gap-1 rounded-xl p-1.5 transition-transform ${
+                      cardBack === s.id
+                        ? 'scale-105 ring-2 ring-[#ffbe3d] bg-[#ffbe3d]/20'
+                        : 'opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <UnoCard faceDown cardBack={s.id} size="xs" />
+                    <span className="text-[10px] font-bold text-slate-200">{t(s.labelKey)}</span>
                   </button>
                 ))}
               </div>
