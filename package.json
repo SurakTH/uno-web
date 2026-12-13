@@ -1,0 +1,17 @@
+{
+  "name": "uno-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @uno/shared && npm run build -w @uno/server && npm run build -w @uno/web",
+    "test": "npm run test -w @uno/shared",
+    "typecheck": "npm run typecheck -w @uno/shared && npm run typecheck -w @uno/server && npm run typecheck -w @uno/web",
+    "dev:server": "npm run dev -w @uno/server",
+    "dev:web": "npm run dev -w @uno/web"
+  }
+}

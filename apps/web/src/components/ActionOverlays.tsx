@@ -1,0 +1,194 @@
+import type { CardColor, SanitizedPlayerSeat } from '@uno/shared';
+import { useI18n } from '../i18n/index.tsx';
+import { AvatarPortrait } from './AvatarPortrait.tsx';
+
+const WILD_COLORS: Array<{
+  color: CardColor;
+  bg: string;
+  corner: string;
+  shape: string;
+  labelKey: string;
+}> = [
+  {
+    color: 'red',
+    bg: 'bg-gradient-to-br from-[#ff3b30] to-[#b91c1c]',
+    corner: 'rounded-tl-full',
+    shape: '◆',
+    labelKey: 'colorRed',
+  },
+  {
+    color: 'blue',
+    bg: 'bg-gradient-to-bl from-[#38a3ff] to-[#00449e]',
+    corner: 'rounded-tr-full',
+    shape: '■',
+    labelKey: 'colorBlue',
+  },
+  {
+    color: 'yellow',
+    bg: 'bg-gradient-to-tr from-[#ffe23b] to-[#d97706] text-[#111827]',
+    corner: 'rounded-bl-full',
+    shape: '★',
+    labelKey: 'colorYellow',
+  },
+  {
+    color: 'green',
+    bg: 'bg-gradient-to-tl from-[#5de04c] to-[#15803d]',
+    corner: 'rounded-br-full',
+    shape: '▲',
+    labelKey: 'colorGreen',
+  },
+];
+
+interface WildColorModalProps {
+  open: boolean;
+  onSelect: (color: CardColor) => void;
+}
+
+export function WildColorModal({ open, onSelect }: WildColorModalProps) {
+  const { t } = useI18n();
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="flex flex-col items-center rounded-3xl border-2 border-white/30 bg-[#10131e]/95 p-6 text-center shadow-2xl">
+        <h3 className="mb-5 font-display text-xl font-black tracking-wide text-white">
+          {t('chooseWildTitle')}
+        </h3>
+
+        {/* Circular 4-Quadrant Glowing UNO Color Wheel */}
+        <div className="relative grid h-56 w-56 grid-cols-2 grid-rows-2 gap-2.5 rounded-full border-4 border-white/85 bg-[#0b0d12] p-2.5 shadow-[0_0_45px_rgba(255,190,61,0.35)]">
+          {WILD_COLORS.map((item) => (
+            <button
+              key={item.color}
+              type="button"
+              onClick={() => onSelect(item.color)}
+              className={`flex flex-col items-center justify-center gap-0.5 border-2 border-white/90 font-display text-sm font-black shadow-inner transition-transform duration-150 hover:scale-105 ${item.bg} ${item.corner}`}
+            >
+              <span className="text-lg">{item.shape}</span>
+              <span>{t(item.labelKey)}</span>
+            </button>
+          ))}
+          <div className="pointer-events-none absolute top-1/2 left-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-[#10131e] font-display text-xs font-black text-[#ffbe3d] shadow-lg">
+            UNO
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SwapTargetModalProps {
+  open: boolean;
+  opponents: SanitizedPlayerSeat[];
+  onSelect: (targetId: string) => void;
+}
+
+export function SwapTargetModal({ open, opponents, onSelect }: SwapTargetModalProps) {
+  const { t } = useI18n();
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-3xl border-2 border-white/30 bg-[#10131e]/95 p-6 shadow-2xl">
+        <h3 className="mb-4 text-center font-display text-xl font-black text-white">
+          {t('chooseSwapTitle')}
+        </h3>
+        <div className="space-y-2.5">
+          {opponents.map((opp) => (
+            <button
+              key={opp.id}
+              type="button"
+              onClick={() => onSelect(opp.id)}
+              className="flex w-full items-center justify-between rounded-2xl border border-white/20 bg-white/5 px-4 py-3 text-left transition-colors hover:border-[#ffbe3d] hover:bg-[#ffbe3d]/15"
+            >
+              <div className="flex items-center gap-3">
+                <AvatarPortrait avatar={opp.avatar} size="sm" />
+                <span className="font-bold text-white">{opp.displayName}</span>
+              </div>
+              <span className="tabular-nums rounded-lg border border-white/20 bg-white px-2.5 py-1 text-sm font-black text-[#0b0d12]">
+                {t('cardsLeft', { count: opp.cardCount })}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface Wild4PromptProps {
+  open: boolean;
+  pendingDraw: number;
+  canChallenge: boolean;
+  canStackWild4: boolean;
+  onAccept: () => void;
+  onChallenge: () => void;
+}
+
+export function Wild4Prompt({
+  open,
+  pendingDraw,
+  canChallenge,
+  canStackWild4,
+  onAccept,
+  onChallenge,
+}: Wild4PromptProps) {
+  const { t } = useI18n();
+  if (!open) return null;
+
+  return (
+    <div className="mx-auto w-full max-w-lg rounded-2xl border-2 border-white/80 bg-[#10131e]/95 p-4 text-center shadow-2xl backdrop-blur-md">
+      <div className="font-display text-lg font-black text-[#ffbe3d] tabular-nums">
+        {t('wild4AlertTitle', { count: pendingDraw })}
+      </div>
+      <p className="mt-1 text-sm text-slate-200">{t('wild4AlertDesc')}</p>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5">
+        <button
+          type="button"
+          onClick={onAccept}
+          className="rounded-xl border-2 border-white bg-white px-4 py-2 font-display text-sm font-black text-[#0b0d12] shadow transition-transform hover:scale-105"
+        >
+          {t('wild4AcceptBtn', { count: pendingDraw })}
+        </button>
+        {canChallenge && (
+          <button
+            type="button"
+            onClick={onChallenge}
+            className="rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 py-2 font-display text-sm font-black text-[#0b0d12] shadow transition-transform hover:scale-105"
+          >
+            {t('wild4ChallengeBtn')}
+          </button>
+        )}
+      </div>
+      {canStackWild4 && (
+        <div className="mt-2 text-xs font-semibold text-[#ffbe3d]">{t('wild4StackHint')}</div>
+      )}
+    </div>
+  );
+}
+
+interface TakenOverModalProps {
+  open: boolean;
+  onBackHome: () => void;
+}
+
+export function TakenOverModal({ open, onBackHome }: TakenOverModalProps) {
+  const { t } = useI18n();
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-3xl border-2 border-white/30 bg-[#10131e] p-6 text-center shadow-2xl">
+        <h3 className="font-display text-xl font-black text-white">{t('takenOverTitle')}</h3>
+        <p className="mt-2 text-sm text-slate-300">{t('takenOverDesc')}</p>
+        <button
+          type="button"
+          onClick={onBackHome}
+          className="mt-5 w-full rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-2.5 font-display font-black text-[#0b0d12]"
+        >
+          {t('backHomeBtn')}
+        </button>
+      </div>
+    </div>
+  );
+}

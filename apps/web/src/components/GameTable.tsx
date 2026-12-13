@@ -1,0 +1,562 @@
+import { useEffect, useRef, useState } from 'react';
+import { Bot, Check, HelpCircle, Link2, LogOut, Volume2, VolumeX } from 'lucide-react';
+import type { Card, CardColor, EmoteBurst, SanitizedRoomState } from '@uno/shared';
+import { useI18n } from '../i18n/index.tsx';
+import { soundEngine } from '../lib/sound.ts';
+import { ArenaBackdrop } from './ArenaBackdrop.tsx';
+import { ArenaCenter, type SeatDirection } from './ArenaCenter.tsx';
+import { SwapTargetModal, Wild4Prompt, WildColorModal } from './ActionOverlays.tsx';
+import { ChatAndEmotes } from './ChatAndEmotes.tsx';
+import { OpponentSeat } from './OpponentSeat.tsx';
+import { PlayerHand } from './PlayerHand.tsx';
+import { RulesModal } from './RulesModal.tsx';
+import { SpectatorBanner } from './SpectatorBanner.tsx';
+import { WinnerModal } from './WinnerModal.tsx';
+
+interface GameTableProps {
+  room: SanitizedRoomState;
+  emotes: EmoteBurst[];
+  muted: boolean;
+  onToggleMute: () => void;
+  onPlayCard: (cardId: string, chosenColor?: CardColor) => Promise<void>;
+  onPlayCards: (cardIds: string[], chosenColor?: CardColor) => Promise<void>;
+  onJumpIn: (cardId: string) => Promise<void>;
+  onToggleAutoPlay: (enabled: boolean) => Promise<void>;
+  onDrawCard: () => Promise<void>;
+  onPassTurn: () => Promise<void>;
+  onChooseColor: (color: CardColor) => Promise<void>;
+  onChooseSwap: (targetId: string) => Promise<void>;
+  onRespondWild4: (action: 'accept' | 'challenge') => Promise<void>;
+  onCallUno: () => Promise<void>;
+  onCatchUno: (targetId: string) => Promise<void>;
+  onToggleSpectatorQueue: (wants: boolean) => Promise<void>;
+  onRematch: () => Promise<void>;
+  onReturnLobby: () => Promise<void>;
+  onLeaveRoom: () => Promise<void>;
+  onSendChat: (text: string) => Promise<void>;
+  onSendEmote: (emoji: string) => Promise<void>;
+}
+
+const COLOR_DOT: Record<CardColor, string> = {
+  red: 'bg-[#e52521]',
+  blue: 'bg-[#0074e4]',
+  green: 'bg-[#2fb327]',
+  yellow: 'bg-[#f7b900]',
+};
+
+export function GameTable({
+  room,
+  emotes,
+  muted,
+  onToggleMute,
+  onPlayCard,
+  onPlayCards,
+  onJumpIn,
+  onToggleAutoPlay,
+  onDrawCard,
+  onPassTurn,
+  onChooseColor,
+  onChooseSwap,
+  onRespondWild4,
+  onCallUno,
+  onCatchUno,
+  onToggleSpectatorQueue,
+  onRematch,
+  onReturnLobby,
+  onLeaveRoom,
+  onSendChat,
+  onSendEmote,
+}: GameTableProps) {
+  const { lang, setLang, t } = useI18n();
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [showTurnFlash, setShowTurnFlash] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [lastPlayOrigin, setLastPlayOrigin] = useState<SeatDirection>('top');
+  const [drawFly, setDrawFly] = useState<{ key: number; target: SeatDirection } | null>(null);
+
+  const game = room.game;
+  const prevTurnOwnerRef = useRef<string | null>(null);
+  const prevTopCardIdRef = useRef<string | null>(null);
+  const prevCountsRef = useRef<Record<string, number>>({});
+  const wasMyTurnRef = useRef(false);
+  const lastTickSecRef = useRef<number | null>(null);
+
+  const currentPlayer = game ? room.players[game.currentPlayerIndex] : undefined;
+  const isMyTurn = Boolean(game && !room.isSpectator && currentPlayer?.id === room.myPlayerId);
+
+  const opponents = room.players.filter((p) => p.id !== room.myPlayerId);
+  const leftOpponents =
+    opponents.length === 2
+      ? [opponents[0]]
+      : opponents.length >= 3
+        ? [opponents[0]]
+        : [];
+  const rightOpponents =
+    opponents.length === 2
+      ? [opponents[1]]
+      : opponents.length >= 3
+        ? [opponents[opponents.length - 1]]
+        : [];
+
+  const getSeatDirection = (playerId: string | null): SeatDirection => {
+    if (!playerId) return 'top';
+    if (playerId === room.myPlayerId) return 'bottom';
+    if (leftOpponents.some((p) => p.id === playerId)) return 'left';
+    if (rightOpponents.some((p) => p.id === playerId)) return 'right';
+    return 'top';
+  };
+
+  // Turn countdown timer + final 5s tick sound
+  useEffect(() => {
+    if (!game?.turnDeadlineMs) {
+      setSecondsLeft(null);
+      return;
+    }
+    const update = () => {
+      const rem = Math.max(0, Math.ceil((game.turnDeadlineMs! - Date.now()) / 1000));
+      setSecondsLeft(rem);
+      if (isMyTurn && rem > 0 && rem <= 5 && lastTickSecRef.current !== rem) {
+        lastTickSecRef.current = rem;
+        soundEngine.play('timerTick');
+      }
+    };
+    lastTickSecRef.current = null;
+    update();
+    const id = setInterval(update, 250);
+    return () => clearInterval(id);
+  }, [game?.turnDeadlineMs, game?.turnSeq, isMyTurn]);
+
+  // "YOUR TURN!" flash banner + chime + mobile haptic + browser tab blink
+  useEffect(() => {
+    if (isMyTurn && !wasMyTurnRef.current && game?.phase === 'playing') {
+      setShowTurnFlash(true);
+      soundEngine.play('yourTurn');
+      navigator.vibrate?.([35, 30, 35]);
+      const timer = setTimeout(() => setShowTurnFlash(false), 1200);
+      wasMyTurnRef.current = true;
+      return () => clearTimeout(timer);
+    }
+    wasMyTurnRef.current = isMyTurn;
+  }, [isMyTurn, game?.phase]);
+
+  useEffect(() => {
+    const defaultTitle = 'UNO Tabletop';
+    if (!isMyTurn || game?.phase === 'finished') {
+      document.title = defaultTitle;
+      return;
+    }
+    let flip = false;
+    const id = setInterval(() => {
+      if (document.hidden) {
+        flip = !flip;
+        document.title = flip ? t('tabTitleYourTurn') : defaultTitle;
+      } else {
+        document.title = defaultTitle;
+      }
+    }, 900);
+    return () => {
+      clearInterval(id);
+      document.title = defaultTitle;
+    };
+  }, [isMyTurn, game?.phase, t]);
+
+  // Directional throw & draw fly tracking
+  useEffect(() => {
+    if (!game) return;
+    if (game.topCard.id !== prevTopCardIdRef.current) {
+      setLastPlayOrigin(getSeatDirection(prevTurnOwnerRef.current));
+      prevTopCardIdRef.current = game.topCard.id;
+    }
+    prevTurnOwnerRef.current = currentPlayer?.id ?? null;
+
+    for (const p of room.players) {
+      const prevCnt = prevCountsRef.current[p.id];
+      if (prevCnt !== undefined && p.cardCount > prevCnt) {
+        setDrawFly({ key: Date.now() + Math.random(), target: getSeatDirection(p.id) });
+        break;
+      }
+    }
+    const nextCounts: Record<string, number> = {};
+    for (const p of room.players) {
+      nextCounts[p.id] = p.cardCount;
+    }
+    prevCountsRef.current = nextCounts;
+  }, [game?.turnSeq, game?.topCard?.id]);
+
+  if (!game) return null;
+
+  const me = room.players.find((p) => p.id === room.myPlayerId);
+  const mySpectator = room.spectators.find((s) => s.id === room.myPlayerId);
+  const winner = room.players.find((p) => p.id === game.winnerId);
+
+  const canPass =
+    isMyTurn && game.phase === 'playing' && game.hasDrawnThisTurn && !room.rules.drawUntilPlayable;
+  const canCallUno =
+    !room.isSpectator &&
+    Boolean(me) &&
+    game.phase !== 'finished' &&
+    ((isMyTurn && room.myHand.length === 2) || (room.myHand.length === 1 && !me?.calledUno));
+
+  const canDraw =
+    isMyTurn &&
+    game.phase === 'playing' &&
+    (!game.hasDrawnThisTurn || room.rules.drawUntilPlayable || game.pendingDraw > 0);
+
+  const drawPromptActive = canDraw && (room.playableCardIds.length === 0 || game.pendingDraw > 0);
+
+  const topOpponents =
+    opponents.length === 1
+      ? opponents
+      : opponents.length === 2
+        ? []
+        : opponents.slice(1, opponents.length - 1);
+
+  const timerPct =
+    secondsLeft !== null && room.rules.turnTimerSeconds > 0
+      ? Math.max(0, Math.min(100, (secondsLeft / room.rules.turnTimerSeconds) * 100))
+      : 0;
+
+  const handleCardClick = (card: Card) => {
+    void onPlayCard(card.id);
+  };
+
+  const handleCopyInvite = async () => {
+    const url = `${window.location.origin}/room/${room.code}`;
+    await navigator.clipboard.writeText(url).catch(() => undefined);
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 1800);
+  };
+
+  return (
+    <div className="relative flex h-dvh w-full flex-col justify-between overflow-hidden select-none">
+      <ArenaBackdrop activeColor={game.activeColor} />
+
+      {/* 4-Edge Unmistakable Golden / Urgent Turn Frame */}
+      {isMyTurn && game.phase !== 'finished' && (
+        <div
+          className={`pointer-events-none fixed inset-0 z-30 ${
+            secondsLeft !== null && secondsLeft <= 5 ? 'turn-frame-urgent' : 'turn-frame-gold'
+          }`}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Top HUD Row */}
+      <div className="relative z-30 flex items-start justify-between gap-2 px-3 pt-2.5 sm:px-5 sm:pt-4">
+        {/* Top-Left Dark Glass HUD Pill */}
+        <div className="flex flex-col gap-1">
+          <div className="relative overflow-hidden rounded-2xl border-2 border-white/80 bg-[#101218]/92 px-3 py-1.5 shadow-xl backdrop-blur-md sm:px-3.5">
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-3 w-3 shrink-0 rounded-full border border-white sm:h-3.5 sm:w-3.5 ${COLOR_DOT[game.activeColor]}`}
+              />
+              <span className="max-w-[135px] truncate text-xs font-bold text-white sm:max-w-none sm:text-sm">
+                {isMyTurn ? (
+                  <span className="text-[#ffbe3d]">{t('yourTurn')}</span>
+                ) : (
+                  <span>{t('turnOf', { name: currentPlayer?.displayName ?? '' })}</span>
+                )}
+              </span>
+              {secondsLeft !== null && game.phase !== 'finished' && (
+                <span
+                  className={`tabular-nums rounded-full px-1.5 py-0.5 text-[11px] font-black sm:px-2 sm:text-xs ${
+                    secondsLeft <= 5 ? 'bg-red-500 text-white' : 'bg-white/15 text-[#ffbe3d]'
+                  }`}
+                >
+                  {secondsLeft}s
+                </span>
+              )}
+            </div>
+
+            {secondsLeft !== null && game.phase !== 'finished' && (
+              <div className="absolute right-0 bottom-0 left-0 h-1 bg-white/10">
+                <div
+                  className={`h-full transition-[width] duration-250 ease-linear ${
+                    secondsLeft <= 5
+                      ? 'bg-red-500'
+                      : secondsLeft <= 10
+                        ? 'bg-[#ffbe3d]'
+                        : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${timerPct}%` }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 pl-1 text-[11px] font-semibold text-white/90 drop-shadow sm:text-xs">
+            <span className="tabular-nums rounded-md border border-white/20 bg-black/55 px-2 py-0.5">
+              {room.code}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyInvite()}
+              title={t('copyLink')}
+              className="flex items-center gap-1 rounded-md border border-white/20 bg-black/55 px-2 py-0.5 text-white hover:border-[#ffbe3d]"
+            >
+              {copiedInvite ? (
+                <Check className="h-3 w-3 text-emerald-400" />
+              ) : (
+                <Link2 className="h-3 w-3" />
+              )}
+              <span className="hidden sm:inline">
+                {copiedInvite ? t('copied') : t('copyLink')}
+              </span>
+            </button>
+            {game.lastActionSummary && (
+              <span className="hidden max-w-xs truncate rounded-md bg-black/45 px-2 py-0.5 md:inline">
+                {t(`log_${game.lastActionSummary.key}`, game.lastActionSummary.params)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Right Floating Controls */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <ChatAndEmotes
+            chat={room.chat}
+            eventLog={room.eventLog}
+            onSendChat={onSendChat}
+            onSendEmote={onSendEmote}
+          />
+
+          <button
+            type="button"
+            onClick={() => setRulesOpen(true)}
+            title={t('rulesSheetTitle')}
+            aria-label={t('rulesSheetTitle')}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/80 text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d]"
+          >
+            <HelpCircle className="h-4 w-4 text-[#28d4f0]" />
+          </button>
+
+          {room.rules.allowAutoPlay && !room.isSpectator && (
+            <button
+              type="button"
+              onClick={() => void onToggleAutoPlay(!me?.botControlled)}
+              title={t('autoPlayBtn')}
+              aria-label={t('autoPlayBtn')}
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
+                me?.botControlled
+                  ? 'border-[#ffbe3d] bg-[#ffbe3d] text-[#0b0d12]'
+                  : 'border-white/30 bg-[#10131e]/80 text-white hover:border-[#ffbe3d]'
+              }`}
+            >
+              <Bot className="h-4 w-4" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'th' ? 'en' : 'th')}
+            className="flex h-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/80 px-2.5 text-xs font-bold text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d]"
+          >
+            {lang === 'th' ? 'TH' : 'EN'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? t('soundOff') : t('soundOn')}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/80 text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d]"
+          >
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-slate-300" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#ffbe3d]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            aria-label={t('leaveRoom')}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-white/30 bg-[#10131e]/80 px-2.5 text-xs font-bold text-white shadow-lg backdrop-blur-md hover:border-red-400 hover:text-red-200 sm:px-3"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t('leaveRoom')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* "YOUR TURN!" Flash Banner */}
+      {showTurnFlash && (
+        <div className="animate-turn-flash pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
+          <div className="rounded-full border-2 border-white bg-gradient-to-r from-[#ffbe3d] via-[#f97316] to-[#ffbe3d] px-6 py-1.5 font-display text-base font-black tracking-wider text-[#0b0d12] shadow-[0_0_30px_rgba(255,190,61,0.8)] sm:text-xl">
+            ⚡ {t('yourTurn')}
+          </div>
+        </div>
+      )}
+
+      {/* Auto-Play Active Banner */}
+      {me?.botControlled && !room.isSpectator && (
+        <div className="relative z-30 mx-auto mt-1 flex items-center gap-3 rounded-2xl border-2 border-[#ffbe3d] bg-[#10131e]/92 px-4 py-1.5 text-xs font-bold text-white shadow-xl">
+          <span>{t('autoPlayBanner')}</span>
+          <button
+            type="button"
+            onClick={() => void onToggleAutoPlay(false)}
+            className="rounded-lg bg-[#ffbe3d] px-2.5 py-1 font-display font-black text-[#0b0d12]"
+          >
+            {t('resumeManualBtn')}
+          </button>
+        </div>
+      )}
+
+      {room.isSpectator && (
+        <div className="relative z-20 px-3 pt-1">
+          <SpectatorBanner
+            wantsToJoinNext={Boolean(mySpectator?.wantsToJoinNext)}
+            onToggleQueue={(wants) => void onToggleSpectatorQueue(wants)}
+          />
+        </div>
+      )}
+
+      {/* Mobile Single-Row Scrollable Opponent Strip (< lg) */}
+      <div className="no-scrollbar relative z-20 flex flex-nowrap items-center justify-start gap-2 overflow-x-auto px-3 py-1.5 sm:justify-center lg:hidden">
+        {opponents.map((opp) => (
+          <OpponentSeat
+            key={opp.id}
+            player={opp}
+            compact
+            isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
+            isVulnerable={
+              game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
+            }
+            isSpectator={room.isSpectator}
+            emotes={emotes.filter((e) => e.senderId === opp.id)}
+            onCatchUno={(id) => void onCatchUno(id)}
+          />
+        ))}
+      </div>
+
+      {/* Desktop Top Opponents Row (>= lg) */}
+      <div className="relative z-20 hidden items-start justify-center gap-8 px-6 lg:flex">
+        {topOpponents.map((opp) => (
+          <OpponentSeat
+            key={opp.id}
+            player={opp}
+            isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
+            isVulnerable={
+              game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
+            }
+            isSpectator={room.isSpectator}
+            emotes={emotes.filter((e) => e.senderId === opp.id)}
+            fanSide="top"
+            onCatchUno={(id) => void onCatchUno(id)}
+          />
+        ))}
+      </div>
+
+      {/* Middle Arena Row */}
+      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center justify-center px-2 lg:justify-between lg:px-8">
+        <div className="hidden flex-col gap-4 lg:flex">
+          {leftOpponents.map((opp) => (
+            <OpponentSeat
+              key={opp.id}
+              player={opp}
+              isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
+              isVulnerable={
+                game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
+              }
+              isSpectator={room.isSpectator}
+              emotes={emotes.filter((e) => e.senderId === opp.id)}
+              fanSide="left"
+              onCatchUno={(id) => void onCatchUno(id)}
+            />
+          ))}
+        </div>
+
+        <div className="flex flex-1 flex-col items-center justify-center">
+          <ArenaCenter
+            game={game}
+            canDraw={canDraw}
+            drawPromptActive={drawPromptActive}
+            lastPlayOrigin={lastPlayOrigin}
+            drawFly={drawFly}
+            onDrawCard={() => void onDrawCard()}
+          />
+
+          <div className="mt-1 w-full max-w-lg px-2">
+            <Wild4Prompt
+              open={isMyTurn && game.phase === 'awaiting_wild4_response'}
+              pendingDraw={game.pendingDraw}
+              canChallenge={game.wild4CanChallenge}
+              canStackWild4={
+                room.rules.stackDraw4 && room.myHand.some((c) => c.value === 'wild4')
+              }
+              onAccept={() => void onRespondWild4('accept')}
+              onChallenge={() => void onRespondWild4('challenge')}
+            />
+          </div>
+        </div>
+
+        <div className="hidden flex-col gap-4 lg:flex">
+          {rightOpponents.map((opp) => (
+            <OpponentSeat
+              key={opp.id}
+              player={opp}
+              isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
+              isVulnerable={
+                game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
+              }
+              isSpectator={room.isSpectator}
+              emotes={emotes.filter((e) => e.senderId === opp.id)}
+              fanSide="right"
+              onCatchUno={(id) => void onCatchUno(id)}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Bottom Curved / Swipeable Player Hand */}
+      {!room.isSpectator && (
+        <PlayerHand
+          me={me}
+          hand={room.myHand}
+          rules={room.rules}
+          playableCardIds={room.playableCardIds}
+          jumpInCardIds={room.jumpInCardIds}
+          isMyTurn={isMyTurn}
+          canDraw={canDraw}
+          hasDrawnThisTurn={game.hasDrawnThisTurn}
+          pendingDraw={game.pendingDraw}
+          canPass={canPass}
+          canCallUno={canCallUno}
+          turnSeq={game.turnSeq}
+          emotes={emotes.filter((e) => e.senderId === room.myPlayerId)}
+          onPlayCard={handleCardClick}
+          onPlayCards={(ids) => void onPlayCards(ids)}
+          onJumpIn={(c) => void onJumpIn(c.id)}
+          onDrawCard={() => void onDrawCard()}
+          onPassTurn={() => void onPassTurn()}
+          onCallUno={() => void onCallUno()}
+        />
+      )}
+
+      {/* Modals */}
+      <RulesModal open={rulesOpen} rules={room.rules} onClose={() => setRulesOpen(false)} />
+
+      <WildColorModal
+        open={isMyTurn && game.phase === 'awaiting_wild_color'}
+        onSelect={(color) => void onChooseColor(color)}
+      />
+
+      <SwapTargetModal
+        open={isMyTurn && game.phase === 'awaiting_swap_target'}
+        opponents={opponents}
+        onSelect={(targetId) => void onChooseSwap(targetId)}
+      />
+
+      <WinnerModal
+        open={game.phase === 'finished'}
+        winner={winner}
+        players={room.players}
+        isHost={Boolean(me?.isHost)}
+        onRematch={() => void onRematch()}
+        onBackLobby={() => void onReturnLobby()}
+        onLeave={() => void onLeaveRoom()}
+      />
+    </div>
+  );
+}

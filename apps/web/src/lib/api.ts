@@ -1,0 +1,73 @@
+import type { AuthUser, PublicRoomSummary } from '@uno/shared';
+
+const TOKEN_KEY = 'uno_auth_token';
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setStoredToken(token: string | null): void {
+  if (!token) {
+    localStorage.removeItem(TOKEN_KEY);
+  } else {
+    localStorage.setItem(TOKEN_KEY, token);
+  }
+}
+
+export interface AuthResponse {
+  token?: string;
+  user: AuthUser;
+  activeRoomCode: string | null;
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(path, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error || 'REQUEST_FAILED');
+  }
+  return data as T;
+}
+
+export const authApi = {
+  me: () => request<AuthResponse>('/api/auth/me'),
+  createGuest: (displayName?: string, avatar?: string) =>
+    request<AuthResponse>('/api/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify({ displayName, avatar }),
+    }),
+  register: (payload: {
+    username: string;
+    password: string;
+    displayName?: string;
+    avatar?: string;
+  }) =>
+    request<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  login: (payload: { username: string; password: string }) =>
+    request<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateProfile: (payload: { displayName?: string; avatar?: string }) =>
+    request<{ user: AuthUser }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+};
+
+export const roomsApi = {
+  listPublic: () => request<{ rooms: PublicRoomSummary[] }>('/api/rooms'),
+};

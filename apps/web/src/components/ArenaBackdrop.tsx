@@ -1,0 +1,101 @@
+import { useEffect, useState } from 'react';
+import type { CardColor } from '@uno/shared';
+
+interface ArenaBackdropProps {
+  activeColor?: CardColor;
+}
+
+const ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: string }> = {
+  red: {
+    bg: 'radial-gradient(circle at 50% 48%, #ffb74d 0%, #f04819 36%, #b3120b 72%, #520403 100%)',
+    shard: '#ff8a47',
+    wave: 'rgba(255, 138, 71, 0.55)',
+  },
+  blue: {
+    bg: 'radial-gradient(circle at 50% 48%, #7ceeff 0%, #1d8cf8 36%, #0a3494 72%, #041038 100%)',
+    shard: '#56ccf2',
+    wave: 'rgba(86, 204, 242, 0.55)',
+  },
+  green: {
+    bg: 'radial-gradient(circle at 50% 48%, #a6ff85 0%, #22c55e 36%, #0b662b 72%, #032610 100%)',
+    shard: '#6ee7b7',
+    wave: 'rgba(110, 231, 183, 0.55)',
+  },
+  yellow: {
+    bg: 'radial-gradient(circle at 50% 48%, #fff9a6 0%, #f59e0b 38%, #a14403 74%, #471900 100%)',
+    shard: '#fde047',
+    wave: 'rgba(253, 224, 71, 0.55)',
+  },
+};
+
+export function ArenaBackdrop({ activeColor = 'red' }: ArenaBackdropProps) {
+  const theme = ARENA_THEMES[activeColor] ?? ARENA_THEMES.red;
+  const [waveKey, setWaveKey] = useState(0);
+
+  useEffect(() => {
+    setWaveKey((k) => k + 1);
+  }, [activeColor]);
+
+  return (
+    <div
+      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-[background] duration-500 ease-out"
+      style={{ background: theme.bg }}
+      aria-hidden="true"
+    >
+      {/* Color-shift radial pulse wave */}
+      {waveKey > 1 && (
+        <div
+          key={waveKey}
+          className="animate-color-wave absolute top-1/2 left-1/2 h-[65vmax] w-[65vmax] -translate-x-1/2 -translate-y-1/2 rounded-full"
+          style={{
+            background: `radial-gradient(circle, ${theme.wave} 0%, transparent 70%)`,
+          }}
+        />
+      )}
+
+      {/* Faceted Low-Poly Crystal Rays */}
+      <svg
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        className="h-full w-full opacity-35 mix-blend-overlay"
+      >
+        <g fill="white">
+          <polygon points="720,440 0,0 280,0" fillOpacity="0.16" />
+          <polygon points="720,440 280,0 590,0" fillOpacity="0.06" />
+          <polygon points="720,440 590,0 860,0" fillOpacity="0.22" />
+          <polygon points="720,440 860,0 1180,0" fillOpacity="0.08" />
+          <polygon points="720,440 1180,0 1440,0" fillOpacity="0.18" />
+          <polygon points="720,440 1440,0 1440,340" fillOpacity="0.1" />
+          <polygon points="720,440 1440,340 1440,680" fillOpacity="0.2" />
+          <polygon points="720,440 1440,680 1440,900" fillOpacity="0.07" />
+          <polygon points="720,440 1440,900 1040,900" fillOpacity="0.17" />
+          <polygon points="720,440 1040,900 680,900" fillOpacity="0.06" />
+          <polygon points="720,440 680,900 320,900" fillOpacity="0.18" />
+          <polygon points="720,440 320,900 0,900" fillOpacity="0.09" />
+          <polygon points="720,440 0,900 0,540" fillOpacity="0.19" />
+          <polygon points="720,440 0,540 0,210" fillOpacity="0.07" />
+          <polygon points="720,440 0,210 0,0" fillOpacity="0.13" />
+        </g>
+
+        {/* Ambient drifting geometric crystal shards */}
+        <g fill={theme.shard} fillOpacity="0.28" className="animate-shard-a">
+          <polygon points="90,140 160,95 190,175 110,205" />
+          <polygon points="1260,725 1355,695 1385,790 1285,815" />
+        </g>
+        <g fill={theme.shard} fillOpacity="0.24" className="animate-shard-b">
+          <polygon points="1290,120 1370,155 1335,235 1245,190" />
+          <polygon points="145,730 225,705 210,795 120,785" />
+        </g>
+      </svg>
+
+      {/* Soft dark vignette at outer screen perimeter */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 48%, transparent 50%, rgba(0, 0, 0, 0.48) 100%)',
+        }}
+      />
+    </div>
+  );
+}

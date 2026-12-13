@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  BotDifficulty,
+  CardColor,
+  ChatMessage,
+  EmoteBurst,
+  HouseRules,
+  SanitizedRoomState,
+} from '@uno/shared';
+import { getSocket, type UnoSocket } from '../lib/socket.ts';
+import { soundEngine } from '../lib/sound.ts';
+
+export function useRoom(token: string | null) {
+  const [room, setRoom] = useState<SanitizedRoomState | null>(null);
+  const [emotes, setEmotes] = useState<EmoteBurst[]>([]);
+  const [takenOver, setTakenOver] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const socketRef = useRef<UnoSocket | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    const socket = getSocket(token);
+    socketRef.current = socket;
+
+    const onConnect = () => {
+      setConnected(true);
+      setTakenOver(false);
+    };
+    const onDisconnect = () => {
+      setConnected(false);
+    };
+    const onState = (next: SanitizedRoomState) => {
+      setRoom(next);
+    };
+    const onClosed = () => {
+      setRoom(null);
+    };
+    const onChat = (msg: ChatMessage) => {
+      setRoom((prev) => (prev ? { ...prev, chat: [...prev.chat.slice(-49), msg] } : prev));
+    };
+    const onEmote = (burst: EmoteBurst) => {
+      setEmotes((prev) => [...prev, burst]);
+      setTimeout(() => {
+        setEmotes((prev) => prev.filter((e) => e.id !== burst.id));
+      }, 2300);
+    };
+    const onSfx = ({ sound }: { sound: string }) => {
+      soundEngine.play(sound);
+    };
+    const onTakenOver = () => {
+      setTakenOver(true);
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('room:state', onState);
+    socket.on('room:closed', onClosed);
+    socket.on('chat:message', onChat);
+    socket.on('emote:burst', onEmote);
+    socket.on('game:sfx', onSfx);
+    socket.on('session:taken_over', onTakenOver);
+
+    if (socket.connected) {
+      setConnected(true);
+    }
+
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('room:state', onState);
+      socket.off('room:closed', onClosed);
+      socket.off('chat:message', onChat);
+      socket.off('emote:burst', onEmote);
+      socket.off('game:sfx', onSfx);
+      socket.off('session:taken_over', onTakenOver);
+    };
+  }, [token]);
+
+  const emitAsync = useCallback(<T = void>(fn: (s: UnoSocket, cb: (r: { ok: boolean; error?: string; data?: T }) => void) => void) => {
+    return new Promise<T>((resolve, reject) => {
+      const sock = socketRef.current;
+      if (!sock) {
+        reject(new Error('Socket not connected'));
+        return;
+      }
+      fn(sock, (res) => {
+        if (res.ok) resolve(res.data as T);
+        else reject(new Error(res.error || 'Action failed'));
+      });
+    });
+  }, []);
+
+  const createRoom = useCallback(
+    (rules?: Partial<HouseRules>, isPublic = true) =>
+      emitAsync<{ code: string }>((s, cb) => s.emit('room:create', { rules, isPublic }, cb)),
+    [emitAsync],
+  );
+
+  const joinRoom = useCallback(
+    (code: string) =>
+      emitAsync<{ code: string }>((s, cb) => s.emit('room:join', { code }, cb)),
+    [emitAsync],
+  );
+
+  const leaveRoom = useCallback(async () => {
+    await emitAsync((s, cb) => s.emit('room:leave', cb)).catch(() => undefined);
+    setRoom(null);
+  }, [emitAsync]);
+
+  const updateRules = useCallback(
+    (rules: Partial<HouseRules>) =>
+      emitAsync((s, cb) => s.emit('room:update_rules', { rules }, cb)),
+    [emitAsync],
+  );
+
+  const updateVisibility = useCallback(
+    (isPublic: boolean) =>
+      emitAsync((s, cb) => s.emit('room:update_visibility', { isPublic }, cb)),
+    [emitAsync],
+  );
+
+  const addBot = useCallback(
+    (difficulty: BotDifficulty) =>
+      emitAsync((s, cb) => s.emit('room:add_bot', { difficulty }, cb)),
+    [emitAsync],
+  );
+
+  const updateBotDifficulty = useCallback(
+    (targetPlayerId: string, difficulty: BotDifficulty) =>
+      emitAsync((s, cb) =>
+        s.emit('room:update_bot_difficulty', { targetPlayerId, difficulty }, cb),
+      ),
+    [emitAsync],
+  );
+
+  const removePlayer = useCallback(
+    (targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('room:remove_player', { targetPlayerId }, cb)),
+    [emitAsync],
+  );
+
+  const startGame = useCallback(
+    () => emitAsync((s, cb) => s.emit('room:start', cb)),
+    [emitAsync],
+  );
+
+  const rematch = useCallback(
+    () => emitAsync((s, cb) => s.emit('room:rematch', cb)),
+    [emitAsync],
+  );
+
+  const returnLobby = useCallback(
+    () => emitAsync((s, cb) => s.emit('room:return_lobby', cb)),
+    [emitAsync],
+  );
+
+  const toggleSpectatorQueue = useCallback(
+    (wantsToJoin: boolean) =>
+      emitAsync((s, cb) => s.emit('spectator:queue_next', { wantsToJoin }, cb)),
+    [emitAsync],
+  );
+
+  const playCard = useCallback(
+    (cardId: string, chosenColor?: CardColor) =>
+      emitAsync((s, cb) => s.emit('game:play_card', { cardId, chosenColor }, cb)),
+    [emitAsync],
+  );
+
+  const playCards = useCallback(
+    (cardIds: string[], chosenColor?: CardColor) =>
+      emitAsync((s, cb) => s.emit('game:play_cards', { cardIds, chosenColor }, cb)),
+    [emitAsync],
+  );
+
+  const jumpIn = useCallback(
+    (cardId: string) =>
+      emitAsync((s, cb) => s.emit('game:jump_in', { cardId }, cb)),
+    [emitAsync],
+  );
+
+  const toggleAutoPlay = useCallback(
+    (enabled: boolean) =>
+      emitAsync((s, cb) => s.emit('game:toggle_autoplay', { enabled }, cb)),
+    [emitAsync],
+  );
+
+  const drawCard = useCallback(
+    () => emitAsync((s, cb) => s.emit('game:draw_card', cb)),
+    [emitAsync],
+  );
+
+  const passTurn = useCallback(
+    () => emitAsync((s, cb) => s.emit('game:pass_turn', cb)),
+    [emitAsync],
+  );
+
+  const chooseColor = useCallback(
+    (color: CardColor) =>
+      emitAsync((s, cb) => s.emit('game:choose_color', { color }, cb)),
+    [emitAsync],
+  );
+
+  const chooseSwap = useCallback(
+    (targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('game:choose_swap', { targetPlayerId }, cb)),
+    [emitAsync],
+  );
+
+  const respondWild4 = useCallback(
+    (action: 'accept' | 'challenge') =>
+      emitAsync((s, cb) => s.emit('game:wild4_response', { action }, cb)),
+    [emitAsync],
+  );
+
+  const callUno = useCallback(
+    () => emitAsync((s, cb) => s.emit('game:call_uno', cb)),
+    [emitAsync],
+  );
+
+  const catchUno = useCallback(
+    (targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('game:catch_uno', { targetPlayerId }, cb)),
+    [emitAsync],
+  );
+
+  const sendChat = useCallback(
+    (text: string) => emitAsync((s, cb) => s.emit('chat:send', { text }, cb)),
+    [emitAsync],
+  );
+
+  const sendEmote = useCallback(
+    (emoji: string) => emitAsync((s, cb) => s.emit('emote:send', { emoji }, cb)),
+    [emitAsync],
+  );
+
+  return {
+    room,
+    emotes,
+    takenOver,
+    setTakenOver,
+    connected,
+    createRoom,
+    joinRoom,
+    leaveRoom,
+    updateRules,
+    updateVisibility,
+    addBot,
+    updateBotDifficulty,
+    removePlayer,
+    startGame,
+    rematch,
+    returnLobby,
+    toggleSpectatorQueue,
+    playCard,
+    playCards,
+    jumpIn,
+    toggleAutoPlay,
+    drawCard,
+    passTurn,
+    chooseColor,
+    chooseSwap,
+    respondWild4,
+    callUno,
+    catchUno,
+    sendChat,
+    sendEmote,
+  };
+}

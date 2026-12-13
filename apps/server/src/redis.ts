@@ -1,0 +1,123 @@
+import { Redis } from 'ioredis';
+import type { AuthUser, RoomState } from '@uno/shared';
+import { config } from './config.js';
+
+export const redis = new Redis(config.redisUrl, {
+  maxRetriesPerRequest: 3,
+  retryStrategy: (times: number) => Math.min(times * 200, 2000),
+});
+
+redis.on('error', (err: Error) => {
+  console.error('[Redis] error:', err.message);
+});
+
+const KEYS = {
+  room: (code: string) => `uno:room:${code}`,
+  publicRooms: 'uno:public_rooms',
+  userByName: (username: string) => `uno:user:name:${username.toLowerCase()}`,
+  userProfile: (userId: string) => `uno:user:profile:${userId}`,
+  session: (token: string) => `uno:session:${token}`,
+  activeRoom: (userId: string) => `uno:user:activeRoom:${userId}`,
+};
+
+export interface StoredAccount {
+  id: string;
+  username: string;
+  passwordHash: string;
+  displayName: string;
+  avatar: string;
+  createdAt: number;
+}
+
+export async function pingRedis(): Promise<boolean> {
+  try {
+    const res = await redis.ping();
+    return res === 'PONG';
+  } catch {
+    return false;
+  }
+}
+
+export async function saveRoom(room: RoomState): Promise<void> {
+  await redis.set(KEYS.room(room.code), JSON.stringify(room), 'EX', config.roomTtlSeconds);
+}
+
+export async function loadRoom(code: string): Promise<RoomState | null> {
+  const raw = await redis.get(KEYS.room(code));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as RoomState;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteRoom(code: string): Promise<void> {
+  await redis.del(KEYS.room(code));
+  await redis.srem(KEYS.publicRooms, code);
+}
+
+export async function addPublicRoom(code: string): Promise<void> {
+  await redis.sadd(KEYS.publicRooms, code);
+}
+
+export async function removePublicRoom(code: string): Promise<void> {
+  await redis.srem(KEYS.publicRooms, code);
+}
+
+export async function listPublicRoomCodes(): Promise<string[]> {
+  return redis.smembers(KEYS.publicRooms);
+}
+
+export async function saveAccount(account: StoredAccount): Promise<void> {
+  const pipeline = redis.pipeline();
+  pipeline.set(KEYS.userByName(account.username), account.id);
+  pipeline.set(KEYS.userProfile(account.id), JSON.stringify(account));
+  await pipeline.exec();
+}
+
+export async function loadAccountByUsername(username: string): Promise<StoredAccount | null> {
+  const userId = await redis.get(KEYS.userByName(username));
+  if (!userId) return null;
+  return loadAccountById(userId);
+}
+
+export async function loadAccountById(userId: string): Promise<StoredAccount | null> {
+  const raw = await redis.get(KEYS.userProfile(userId));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as StoredAccount;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSession(token: string, user: AuthUser, ttlSeconds: number): Promise<void> {
+  await redis.set(KEYS.session(token), JSON.stringify(user), 'EX', ttlSeconds);
+}
+
+export async function loadSession(token: string): Promise<AuthUser | null> {
+  const raw = await redis.get(KEYS.session(token));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteSession(token: string): Promise<void> {
+  await redis.del(KEYS.session(token));
+}
+
+export async function setUserActiveRoom(userId: string, roomCode: string | null): Promise<void> {
+  if (!roomCode) {
+    await redis.del(KEYS.activeRoom(userId));
+    return;
+  }
+  await redis.set(KEYS.activeRoom(userId), roomCode, 'EX', config.roomTtlSeconds);
+}
+
+export async function getUserActiveRoom(userId: string): Promise<string | null> {
+  return redis.get(KEYS.activeRoom(userId));
+}

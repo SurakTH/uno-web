@@ -1,0 +1,250 @@
+import type { EmoteBurst, SanitizedPlayerSeat } from '@uno/shared';
+import { useI18n } from '../i18n/index.tsx';
+import { AvatarPortrait } from './AvatarPortrait.tsx';
+import { UnoCard } from './UnoCard.tsx';
+
+interface OpponentSeatProps {
+  player: SanitizedPlayerSeat;
+  isTurn: boolean;
+  isVulnerable: boolean;
+  isSpectator: boolean;
+  emotes: EmoteBurst[];
+  fanSide?: 'top' | 'left' | 'right';
+  compact?: boolean;
+  onCatchUno: (targetId: string) => void;
+}
+
+export function OpponentSeat({
+  player,
+  isTurn,
+  isVulnerable,
+  isSpectator,
+  emotes,
+  fanSide = 'top',
+  compact = false,
+  onCatchUno,
+}: OpponentSeatProps) {
+  const { t } = useI18n();
+  const visibleCount = Math.min(player.cardCount, 7);
+
+  if (compact) {
+    return (
+      <div
+        className={`relative flex shrink-0 items-center gap-2 rounded-2xl border-2 px-2.5 py-1.5 backdrop-blur-md transition-all duration-200 ${
+          isTurn
+            ? 'border-[#ffe55c] bg-[#ffbe3d]/25 shadow-[0_0_16px_rgba(255,229,92,0.45)]'
+            : 'border-white/25 bg-[#10131e]/80'
+        }`}
+      >
+        {emotes.map((em) => (
+          <div
+            key={em.id}
+            className="animate-emote-float pointer-events-none absolute -top-5 left-3 z-30 text-2xl drop-shadow-lg"
+          >
+            {em.emoji}
+          </div>
+        ))}
+
+        <AvatarPortrait
+          avatar={player.avatar}
+          size="xs"
+          className={isTurn ? 'ring-2 ring-[#ffe55c]' : ''}
+        />
+
+        <div className="min-w-0">
+          <div className="max-w-[74px] truncate text-[11px] font-extrabold text-white">
+            {player.displayName}
+          </div>
+          <div className="flex items-center gap-1">
+            {player.calledUno && player.cardCount === 1 && (
+              <span className="rounded bg-red-600 px-1 text-[9px] font-black text-white">UNO!</span>
+            )}
+            {player.botControlled && (
+              <span className="text-[9px] font-semibold text-amber-300">BOT</span>
+            )}
+            {!player.connected && !player.isBot && (
+              <span className="text-[9px] text-slate-300">OFF</span>
+            )}
+          </div>
+        </div>
+
+        <div
+          key={`cnt_${player.cardCount}`}
+          className="animate-count-pop flex h-6 min-w-5 items-center justify-center rounded-md border-2 border-[#0b0d12] bg-white px-1 font-display text-xs font-black text-[#0b0d12] tabular-nums"
+        >
+          {player.cardCount}
+        </div>
+
+        {isVulnerable && !isSpectator && (
+          <button
+            type="button"
+            onClick={() => onCatchUno(player.id)}
+            className="animate-bounce rounded-lg border border-white bg-red-600 px-2 py-0.5 text-[10px] font-black text-white shadow"
+          >
+            {t('catchBtn')}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const fanTiltClass =
+    fanSide === 'left'
+      ? '-rotate-[18deg] -skew-y-6'
+      : fanSide === 'right'
+        ? 'rotate-[18deg] skew-y-6'
+        : '';
+
+  const fanCards = (
+    <div className={`relative flex flex-col items-center transition-transform duration-300 ${fanTiltClass}`}>
+      <div className="flex items-center justify-center">
+        {Array.from({ length: visibleCount }).map((_, idx) => {
+          const mid = (visibleCount - 1) / 2;
+          const deg = (idx - mid) * 7;
+          return (
+            <div
+              key={idx}
+              className={idx === 0 ? '' : '-ml-5 sm:-ml-6'}
+              style={{ transform: `rotate(${deg}deg)` }}
+            >
+              <UnoCard faceDown size="xs" />
+            </div>
+          );
+        })}
+      </div>
+      {/* Glossy tabletop reflection underneath fanned opponent cards */}
+      {visibleCount > 0 && (
+        <div
+          className="pointer-events-none -mt-3 flex origin-top -scale-y-75 items-center justify-center opacity-20 blur-[1px]"
+          aria-hidden="true"
+        >
+          {Array.from({ length: visibleCount }).map((_, idx) => {
+            const mid = (visibleCount - 1) / 2;
+            const deg = (idx - mid) * 7;
+            return (
+              <div
+                key={idx}
+                className={idx === 0 ? '' : '-ml-5 sm:-ml-6'}
+                style={{ transform: `rotate(${deg}deg)` }}
+              >
+                <UnoCard faceDown size="xs" />
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const badge = (
+    <div className="relative flex flex-col items-start">
+      {/* Radiant Golden Sunburst Halo behind active turn player */}
+      {isTurn && (
+        <div
+          className="pointer-events-none absolute -inset-6 -z-10 flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <div
+            className="animate-sunburst h-28 w-28 rounded-full opacity-90 blur-[2px]"
+            style={{
+              background:
+                'repeating-conic-gradient(from 0deg, rgba(255,224,102,0.85) 0deg 14deg, rgba(255,153,0,0) 14deg 28deg)',
+              maskImage: 'radial-gradient(circle, black 35%, transparent 72%)',
+              WebkitMaskImage: 'radial-gradient(circle, black 35%, transparent 72%)',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Floating Emotes */}
+      {emotes.map((em) => (
+        <div
+          key={em.id}
+          className="animate-emote-float pointer-events-none absolute -top-7 left-6 z-30 text-3xl drop-shadow-lg"
+        >
+          {em.emoji}
+        </div>
+      ))}
+
+      {/* Cyan / Gold Glossy Nameplate */}
+      <div
+        className={`mb-1 max-w-[118px] truncate rounded-md border border-white/80 px-2.5 py-0.5 text-xs font-extrabold tracking-wide shadow-md ${
+          isTurn
+            ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#111827]'
+            : 'bg-gradient-to-r from-[#28d4f0] to-[#0284c7] text-white'
+        }`}
+      >
+        {player.displayName}
+      </div>
+
+      {/* Portrait + Mini White Card Count Tile */}
+      <div className="relative flex items-end gap-1.5">
+        <AvatarPortrait
+          avatar={player.avatar}
+          size="md"
+          className={isTurn ? 'ring-2 ring-[#ffe55c] ring-offset-2 ring-offset-black/40' : ''}
+        />
+        <div
+          key={`cnt_${player.cardCount}`}
+          className="animate-count-pop flex h-7 min-w-6 items-center justify-center rounded-md border-2 border-[#0b0d12] bg-white px-1.5 font-display text-sm font-black text-[#0b0d12] shadow-md tabular-nums"
+        >
+          {player.cardCount}
+        </div>
+      </div>
+
+      {/* Status & Catch UNO */}
+      <div className="mt-1 flex flex-wrap gap-1">
+        {player.calledUno && player.cardCount === 1 && (
+          <span className="rounded-md border border-white bg-gradient-to-r from-[#e52521] to-[#f97316] px-1.5 py-0.5 text-[10px] font-black text-white shadow">
+            {t('unoBadge')}
+          </span>
+        )}
+        {player.botControlled && (
+          <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+            {t('autoBotBadge')}
+          </span>
+        )}
+        {!player.connected && !player.isBot && (
+          <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-slate-300">
+            {t('offlineBadge')}
+          </span>
+        )}
+      </div>
+
+      {isVulnerable && !isSpectator && (
+        <button
+          type="button"
+          onClick={() => onCatchUno(player.id)}
+          className="mt-1 animate-bounce rounded-lg border-2 border-white bg-gradient-to-r from-[#ef4444] to-[#f97316] px-2.5 py-1 text-xs font-black text-white shadow-lg"
+        >
+          {t('catchBtn')}
+        </button>
+      )}
+    </div>
+  );
+
+  if (fanSide === 'left') {
+    return (
+      <div className="flex flex-col items-center gap-2 lg:flex-row lg:items-center lg:gap-4">
+        {badge}
+        <div className="hidden lg:block">{fanCards}</div>
+      </div>
+    );
+  }
+
+  if (fanSide === 'right') {
+    return (
+      <div className="flex flex-col items-center gap-2 lg:flex-row-reverse lg:items-center lg:gap-4">
+        {badge}
+        <div className="hidden lg:block">{fanCards}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-1.5">
+      {badge}
+      <div className="hidden sm:block">{fanCards}</div>
+    </div>
+  );
+}

@@ -1,0 +1,299 @@
+import { describe, expect, it } from 'vitest';
+import {
+  callUno,
+  catchUno,
+  chooseSwapTarget,
+  chooseWildColor,
+  createUnoDeck,
+  DEFAULT_HOUSE_RULES,
+  drawCard,
+  drawCardsFromPiles,
+  getJumpInCardIds,
+  getPlayableCardIds,
+  jumpInCard,
+  passTurn,
+  playCard,
+  playCards,
+  respondToWild4,
+  sanitizeRoomForViewer,
+  startNewGame,
+} from '../index.js';
+import type { Card, HouseRules, PlayerSeat, RoomState } from '../types.js';
+
+function makePlayers(count: number): PlayerSeat[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `p${i + 1}`,
+    displayName: `Player ${i + 1}`,
+    avatar: '🦊',
+    isBot: false,
+    isHost: i === 0,
+    connected: true,
+    botControlled: false,
+    hand: [],
+    calledUno: false,
+  }));
+}
+
+function card(id: string, color: Card['color'], value: Card['value']): Card {
+  return { id, color, value };
+}
+
+describe('deck & reshuffle', () => {
+  it('creates an exact 108-card standard UNO deck', () => {
+    const deck = createUnoDeck();
+    expect(deck).toHaveLength(108);
+    expect(new Set(deck.map((c) => c.id)).size).toBe(108);
+    expect(deck.filter((c) => c.value === 'wild')).toHaveLength(4);
+    expect(deck.filter((c) => c.value === 'wild4')).toHaveLength(4);
+    expect(deck.filter((c) => c.value === '0')).toHaveLength(4);
+    expect(deck.filter((c) => c.value === 'draw2')).toHaveLength(8);
+  });
+
+  it('reshuffles discard pile (except top card) when draw pile runs out', () => {
+    const d1 = card('d1', 'red', '1');
+    const d2 = card('d2', 'blue', '2');
+    const top = card('top', 'green', '9');
+    const res = drawCardsFromPiles([d1], [d2, top], 2, () => 0);
+    expect(res.drawn).toHaveLength(2);
+    expect(res.reshuffled).toBe(true);
+    expect(res.discardPile).toEqual([top]);
+  });
+});
+
+describe('UNO engine rules', () => {
+  it('deals 7 cards each and starts with a colored number card', () => {
+    const players = makePlayers(4);
+    const res = startNewGame(players, DEFAULT_HOUSE_RULES);
+    expect(res.players.every((p) => p.hand.length === 7)).toBe(true);
+    const top = res.game.discardPile[0];
+    expect(top.color).not.toBe('wild');
+    expect(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']).toContain(top.value);
+    expect(res.game.activeColor).toBe(top.color);
+  });
+
+  it('treats reverse as skip in 2-player games', () => {
+    const players = makePlayers(2);
+    const base = startNewGame(players, DEFAULT_HOUSE_RULES);
+    base.players[0].hand = [card('rev1', 'red', 'reverse'), card('r2', 'red', '2')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+
+    const res = playCard(base.players, base.game, DEFAULT_HOUSE_RULES, 'p1', 'rev1');
+    expect(res.game.currentPlayerIndex).toBe(0);
+  });
+
+  it('supports stacking +2 when stackDraw2 is enabled', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, stackDraw2: true };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [card('d2_a', 'red', 'draw2'), card('r1', 'red', '1')];
+    base.players[1].hand = [card('d2_b', 'blue', 'draw2'), card('b1', 'blue', '1')];
+    base.game.discardPile = [card('top', 'red', '3')];
+    base.game.activeColor = 'red';
+
+    const r1 = playCard(base.players, base.game, rules, 'p1', 'd2_a');
+    expect(r1.game.pendingDraw).toBe(2);
+    expect(r1.game.currentPlayerIndex).toBe(1);
+    expect(getPlayableCardIds(r1.players, r1.game, rules, 'p2')).toEqual(['d2_b']);
+
+    const r2 = playCard(r1.players, r1.game, rules, 'p2', 'd2_b');
+    expect(r2.game.pendingDraw).toBe(4);
+    expect(r2.game.currentPlayerIndex).toBe(2);
+
+    const p3Before = r2.players[2].hand.length;
+    const r3 = drawCard(r2.players, r2.game, rules, 'p3');
+    expect(r3.players[2].hand.length).toBe(p3Before + 4);
+    expect(r3.game.pendingDraw).toBe(0);
+    expect(r3.game.currentPlayerIndex).toBe(0);
+  });
+
+  it('allows Classic draw-1 playable card to be played or passed', () => {
+    const players = makePlayers(2);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, drawUntilPlayable: false };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [card('b9', 'blue', '9')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    base.game.drawPile = [card('drawn_ok', 'red', '8')];
+
+    const r1 = drawCard(base.players, base.game, rules, 'p1');
+    expect(r1.game.currentPlayerIndex).toBe(0);
+    expect(r1.game.hasDrawnThisTurn).toBe(true);
+    expect(getPlayableCardIds(r1.players, r1.game, rules, 'p1')).toEqual(['drawn_ok']);
+
+    const rPass = passTurn(r1.players, r1.game, rules, 'p1');
+    expect(rPass.game.currentPlayerIndex).toBe(1);
+    expect(rPass.game.hasDrawnThisTurn).toBe(false);
+  });
+
+  it('supports 7-0 swap and rotate rules', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, sevenZeroSwap: true };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [card('zero', 'red', '0'), card('r2', 'red', '2')];
+    base.players[1].hand = [card('b3', 'blue', '3')];
+    base.players[2].hand = [card('g4', 'green', '4'), card('g5', 'green', '5')];
+    base.game.discardPile = [card('top', 'red', '1')];
+    base.game.activeColor = 'red';
+
+    const rZero = playCard(base.players, base.game, rules, 'p1', 'zero');
+    // Hands rotated clockwise: p1->p2, p2->p3, p3->p1
+    expect(rZero.players[1].hand.map((c) => c.id)).toEqual(['r2']);
+    expect(rZero.players[2].hand.map((c) => c.id)).toEqual(['b3']);
+    expect(rZero.players[0].hand.map((c) => c.id)).toEqual(['g4', 'g5']);
+
+    // Test 7 swap in 3-player game
+    rZero.players[1].hand = [card('seven', 'green', '7'), card('g9', 'green', '9')];
+    rZero.game.discardPile = [card('top2', 'green', '1')];
+    rZero.game.activeColor = 'green';
+    const rSeven = playCard(rZero.players, rZero.game, rules, 'p2', 'seven');
+    expect(rSeven.game.phase).toBe('awaiting_swap_target');
+    const rSwap = chooseSwapTarget(rSeven.players, rSeven.game, rules, 'p2', 'p1');
+    expect(rSwap.game.phase).toBe('playing');
+    expect(rSwap.players[1].hand.map((c) => c.id)).toEqual(['g4', 'g5']);
+    expect(rSwap.players[0].hand.map((c) => c.id)).toEqual(['g9']);
+  });
+
+  it('supports UNO call and Catch (+2) penalty', () => {
+    const players = makePlayers(2);
+    const base = startNewGame(players, DEFAULT_HOUSE_RULES);
+    base.players[0].hand = [card('r1', 'red', '1'), card('r2', 'red', '2')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+
+    // Forget to call UNO
+    const r1 = playCard(base.players, base.game, DEFAULT_HOUSE_RULES, 'p1', 'r1');
+    expect(r1.game.unoVulnerablePlayerId).toBe('p1');
+
+    const rCatch = catchUno(r1.players, r1.game, 'p2', 'p1');
+    expect(rCatch.players[0].hand).toHaveLength(3);
+    expect(rCatch.game.unoVulnerablePlayerId).toBeNull();
+
+    // Pre-call UNO when holding 2 cards
+    const rPre = callUno(base.players, base.game, 'p1');
+    const rPlayOk = playCard(rPre.players, rPre.game, DEFAULT_HOUSE_RULES, 'p1', 'r1');
+    expect(rPlayOk.game.unoVulnerablePlayerId).toBeNull();
+    expect(rPlayOk.players[0].calledUno).toBe(true);
+  });
+
+  it('resolves Wild +4 challenge both for bluffing and honest plays', () => {
+    const players = makePlayers(2);
+    const base = startNewGame(players, DEFAULT_HOUSE_RULES);
+    // p1 HAS a red card while playing wild4 -> BLUFF!
+    base.players[0].hand = [card('w4', 'wild', 'wild4'), card('r1', 'red', '1')];
+    base.players[1].hand = [card('b1', 'blue', '1'), card('b2', 'blue', '2')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+
+    const r1 = playCard(base.players, base.game, DEFAULT_HOUSE_RULES, 'p1', 'w4');
+    expect(r1.game.phase).toBe('awaiting_wild_color');
+    const rColor = chooseWildColor(r1.players, r1.game, DEFAULT_HOUSE_RULES, 'p1', 'blue');
+    expect(rColor.game.phase).toBe('awaiting_wild4_response');
+    expect(rColor.game.wild4CanChallenge).toBe(true);
+    expect(rColor.game.wild4Bluff).toBe(true);
+
+    const p1Before = rColor.players[0].hand.length;
+    const rChallengeWin = respondToWild4(
+      rColor.players,
+      rColor.game,
+      DEFAULT_HOUSE_RULES,
+      'p2',
+      'challenge',
+    );
+    // Culprit draws 4, challenger keeps turn (p2 index = 1)
+    expect(rChallengeWin.players[0].hand.length).toBe(p1Before + 4);
+    expect(rChallengeWin.game.currentPlayerIndex).toBe(1);
+
+    // Now honest +4 (no blue card in p2 hand when activeColor = blue)
+    rChallengeWin.players[1].hand = [card('w4b', 'wild', 'wild4'), card('g1', 'green', '1')];
+    rChallengeWin.game.activeColor = 'blue';
+    const rHonest = playCard(
+      rChallengeWin.players,
+      rChallengeWin.game,
+      DEFAULT_HOUSE_RULES,
+      'p2',
+      'w4b',
+      'green',
+    );
+    expect(rHonest.game.wild4Bluff).toBe(false);
+    const p1CountBefore = rHonest.players[0].hand.length;
+    const rChallengeLose = respondToWild4(
+      rHonest.players,
+      rHonest.game,
+      DEFAULT_HOUSE_RULES,
+      'p1',
+      'challenge',
+    );
+    // Victim draws 6 and loses turn -> back to p2 (index 1)
+    expect(rChallengeLose.players[0].hand.length).toBe(p1CountBefore + 6);
+    expect(rChallengeLose.game.currentPlayerIndex).toBe(1);
+  });
+
+  it('sanitizes room state so opponents never receive hand cards', () => {
+    const players = makePlayers(2);
+    const base = startNewGame(players, DEFAULT_HOUSE_RULES);
+    const room: RoomState = {
+      code: 'ABC123',
+      status: 'playing',
+      rules: DEFAULT_HOUSE_RULES,
+      players: base.players,
+      spectators: [],
+      game: base.game,
+      chat: [],
+      eventLog: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    const view = sanitizeRoomForViewer(room, 'p1');
+    expect(view.myHand).toHaveLength(7);
+    expect(view.players[1].cardCount).toBe(7);
+    expect('hand' in view.players[1]).toBe(false);
+  });
+
+  it('supports multiPlayNumbers combo, sets color to last card, and detects UNO/win', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, multiPlayNumbers: true };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [
+      card('r5', 'red', '5'),
+      card('b5', 'blue', '5'),
+      card('g5', 'green', '5'),
+      card('y9', 'yellow', '9'),
+    ];
+    base.game.discardPile = [card('top', 'red', '2')];
+    base.game.activeColor = 'red';
+
+    // Play 3 fives ending with green -> activeColor becomes green, 1 card left -> UNO vulnerable!
+    const res = playCards(base.players, base.game, rules, 'p1', ['r5', 'b5', 'g5']);
+    expect(res.players[0].hand).toHaveLength(1);
+    expect(res.game.activeColor).toBe('green');
+    expect(res.game.unoVulnerablePlayerId).toBe('p1');
+    expect(res.game.currentPlayerIndex).toBe(1);
+
+    // Next player wins immediately by multi-playing their last 2 cards
+    res.players[1].hand = [card('g4', 'green', '4'), card('y4', 'yellow', '4')];
+    const winRes = playCards(res.players, res.game, rules, 'p2', ['g4', 'y4']);
+    expect(winRes.game.phase).toBe('finished');
+    expect(winRes.game.winnerId).toBe('p2');
+  });
+
+  it('supports jumpIn when holding exact same color and value out of turn', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, jumpIn: true };
+    const base = startNewGame(players, rules);
+    base.game.discardPile = [card('top', 'blue', '7')];
+    base.game.activeColor = 'blue';
+    base.game.currentPlayerIndex = 0; // p1's turn
+    base.players[2].hand = [card('b7_jump', 'blue', '7'), card('r1', 'red', '1')];
+
+    expect(getJumpInCardIds(base.players, base.game, rules, 'p1')).toEqual([]);
+    expect(getJumpInCardIds(base.players, base.game, rules, 'p3')).toEqual(['b7_jump']);
+
+    const jumped = jumpInCard(base.players, base.game, rules, 'p3', 'b7_jump');
+    expect(jumped.players[2].hand).toHaveLength(1);
+    // p3 (index 2) jumped in and played, so next turn is p1 (index 0)
+    expect(jumped.game.currentPlayerIndex).toBe(0);
+    expect(jumped.log?.key).toBe('played_jump_in');
+  });
+});
