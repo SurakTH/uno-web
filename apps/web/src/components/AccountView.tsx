@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Award, Check, Eye, Lock, LogOut, Palette, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
-import type { AuthUser, CardBackSkin } from '@uno/shared';
+import React, { useEffect, useRef, useState } from 'react';
+import { Award, Camera, Check, Eye, History, Lock, LogOut, Palette, ShieldCheck, Sparkles, Trash2, UserCheck } from 'lucide-react';
+import type { AuthUser, CardBackSkin, MatchHistoryEntry } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { authApi } from '../lib/api.ts';
+import { compressAvatarFile, isCustomAvatar } from '../lib/avatarImage.ts';
 import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
@@ -49,7 +51,7 @@ export function AccountView({
   const { t } = useI18n();
   const { arenaTheme, setArenaTheme, colorblindMode, setColorblindMode } = usePreferences();
 
-  const [section, setSection] = useState<'customize' | 'achievements' | 'security'>('customize');
+  const [section, setSection] = useState<'customize' | 'achievements' | 'history' | 'security'>('customize');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
 
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
@@ -57,9 +59,36 @@ export function AccountView({
   const [cardBack, setCardBack] = useState<CardBackSkin>(user?.cardBack ?? 'classic');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [history, setHistory] = useState<MatchHistoryEntry[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
   const [busy, setBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (section === 'history' && user && !user.isGuest) {
+      setLoadingHistory(true);
+      void authApi
+        .history()
+        .then((res) => setHistory(res.history))
+        .catch(() => undefined)
+        .finally(() => setLoadingHistory(false));
+    }
+  }, [section, user]);
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressAvatarFile(file);
+      setAvatar(dataUrl);
+    } catch (err) {
+      setError(mapError((err as Error).message));
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -74,6 +103,8 @@ export function AccountView({
     if (msg === 'PASSWORD_INVALID') return t('errPasswordInvalid');
     if (msg === 'USERNAME_TAKEN') return t('errUsernameTaken');
     if (msg === 'INVALID_CREDENTIALS') return t('errInvalidCreds');
+    if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') return t('errAccountForAvatar');
+    if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
     return msg;
   };
 
@@ -209,7 +240,7 @@ export function AccountView({
 
       {/* Right Tabbed Workspace */}
       <section className="rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl sm:p-6 lg:col-span-8">
-        <div className="mb-5 grid grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold sm:text-sm">
+        <div className="mb-5 grid grid-cols-4 gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold sm:text-sm">
           <button
             type="button"
             onClick={() => {
@@ -223,7 +254,7 @@ export function AccountView({
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>{t('accTabCustomize')}</span>
+            <span className="truncate">{t('accTabCustomize')}</span>
           </button>
           <button
             type="button"
@@ -238,9 +269,24 @@ export function AccountView({
             }`}
           >
             <Award className="h-3.5 w-3.5" />
-            <span>
+            <span className="truncate">
               {t('accTabAchievements')} ({unlockedSet.size}/{ACHIEVEMENTS_LIST.length})
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSection('history');
+              setError(null);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
+              section === 'history'
+                ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span className="truncate">{t('accTabHistory')}</span>
           </button>
           <button
             type="button"
@@ -255,7 +301,7 @@ export function AccountView({
             }`}
           >
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>{t('accTabSecurity')}</span>
+            <span className="truncate">{t('accTabSecurity')}</span>
           </button>
         </div>
 
@@ -281,9 +327,61 @@ export function AccountView({
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-semibold text-slate-300">
-                {t('avatarLabel')}
-              </label>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-sm font-semibold text-slate-300">
+                  {t('avatarLabel')}
+                </label>
+
+                {user && !user.isGuest ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handlePhotoSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex items-center gap-1.5 rounded-xl border border-[#28d4f0]/60 bg-[#28d4f0]/15 px-3 py-1 text-xs font-bold text-[#28d4f0] hover:bg-[#28d4f0]/25"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      <span>{t('uploadPhotoBtn')}</span>
+                    </button>
+                    {isCustomAvatar(avatar) && (
+                      <button
+                        type="button"
+                        onClick={() => setAvatar('🦊')}
+                        className="flex items-center gap-1 rounded-xl border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-xs font-bold text-red-200 hover:bg-red-500/25"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>{t('resetAvatarBtn')}</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setSection('security');
+                    }}
+                    className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-bold text-[#ffbe3d] hover:border-[#ffbe3d]"
+                  >
+                    <Lock className="h-3 w-3" />
+                    <span>{t('loginToUploadPhoto')}</span>
+                  </button>
+                )}
+              </div>
+
+              {isCustomAvatar(avatar) && (
+                <div className="mb-3 flex items-center gap-3 rounded-2xl border border-[#ffbe3d]/50 bg-[#ffbe3d]/10 p-2.5">
+                  <AvatarPortrait avatar={avatar} size="sm" />
+                  <span className="text-xs font-bold text-[#ffbe3d]">{t('customPhotoActive')}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-8">
                 {AVATARS.map((av) => (
                   <button
@@ -411,6 +509,71 @@ export function AccountView({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {section === 'history' && (
+          <div>
+            {user?.isGuest ? (
+              <div className="rounded-2xl border border-white/10 bg-black/30 py-10 text-center text-sm text-slate-300">
+                {t('guestStatsHint')}
+              </div>
+            ) : loadingHistory ? (
+              <div className="py-10 text-center text-sm text-slate-400">...</div>
+            ) : history.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-black/30 py-10 text-center text-sm text-slate-400">
+                {t('noHistoryYet')}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {history.map((h) => (
+                  <div
+                    key={h.id}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
+                      h.won
+                        ? 'border-emerald-400/40 bg-emerald-500/10'
+                        : 'border-white/10 bg-white/5'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-xs font-black ${
+                            h.won
+                              ? 'bg-emerald-400 text-[#0b0d12]'
+                              : 'bg-white/15 text-slate-300'
+                          }`}
+                        >
+                          {h.won ? t('historyWin') : t('historyLoss')}
+                        </span>
+                        <span className="text-xs font-bold text-white">
+                          {h.mode === 'team2v2' ? '2v2' : 'FFA'}
+                        </span>
+                        {h.noMercy && (
+                          <span className="rounded bg-red-500/25 px-1.5 py-0.5 text-[10px] font-black text-red-200">
+                            No Mercy
+                          </span>
+                        )}
+                        {h.chaos && (
+                          <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] font-black text-purple-200">
+                            Chaos
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 text-xs text-slate-300">
+                        {t('historyWinner', { name: h.winnerName })} •{' '}
+                        {new Date(h.timestamp).toLocaleString()}
+                      </div>
+                    </div>
+                    {h.won && h.points > 0 && (
+                      <span className="shrink-0 rounded-lg bg-[#ffbe3d]/20 px-2.5 py-1 font-display text-xs font-black text-[#ffbe3d] tabular-nums">
+                        +{h.points}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

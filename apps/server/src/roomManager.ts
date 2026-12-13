@@ -30,15 +30,19 @@ import type {
   EmoteBurst,
   GameLogEntry,
   HouseRules,
+  MatchHistoryEntry,
   PlayerSeat,
   PublicRoomSummary,
   RoomState,
   ServerToClientEvents,
+  SoundboardBurst,
+  SoundboardKey,
   TauntBurst,
 } from '@uno/shared';
 import { config } from './config.js';
 import {
   addPublicRoom,
+  appendMatchHistory,
   deleteRoom,
   getUserActiveRoom,
   listPublicRoomCodes,
@@ -71,6 +75,8 @@ const VALID_TAUNT_KEYS = new Set([
   'taunt_revenge',
 ]);
 
+const VALID_SOUNDBOARD = new Set<SoundboardKey>(['airhorn', 'rimshot', 'applause', 'dramatic']);
+
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
@@ -102,6 +108,7 @@ export class RoomManager {
   private lastChatAt = new Map<string, number>(); // socketId -> ms
   private lastEmoteAt = new Map<string, number>(); // socketId -> ms
   private lastTauntAt = new Map<string, number>(); // socketId -> ms
+  private lastSoundboardAt = new Map<string, number>(); // socketId -> ms
 
   constructor(private readonly io: IOServer) {}
 
@@ -210,6 +217,18 @@ export class RoomManager {
           if (res && res.newlyUnlocked.length > 0) {
             unlockedByUser[p.id] = res.newlyUnlocked;
           }
+          const historyEntry: MatchHistoryEntry = {
+            id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: Date.now(),
+            won: didWin,
+            mode: room.rules.gameMode,
+            noMercy: room.rules.noMercyMode,
+            chaos: room.rules.chaosMode,
+            points: didWin ? pts : 0,
+            playerCount: room.players.length,
+            winnerName: winner?.displayName ?? '',
+          };
+          await appendMatchHistory(p.id, historyEntry).catch(() => undefined);
         }),
     );
     room.roundUnlockedByUser = unlockedByUser;
@@ -659,6 +678,10 @@ export class RoomManager {
       await this.leaveCurrentRoom(socket);
     }
 
+    if (room.status === 'playing' && room.kickedIds?.includes(user.id)) {
+      throw new Error('KICKED_FROM_ROOM');
+    }
+
     const existingSeat = room.players.find((p) => p.id === user.id);
     if (existingSeat) {
       // Reconnect or cross-device seat takeover
@@ -966,6 +989,7 @@ export class RoomManager {
     room.game = res.game;
     room.status = 'playing';
     room.roundUnlockedByUser = {};
+    room.kickedIds = [];
     this.pushLog(room, res.log);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
@@ -1013,6 +1037,7 @@ export class RoomManager {
     room.game = res.game;
     room.status = 'playing';
     room.roundUnlockedByUser = {};
+    room.kickedIds = [];
     this.pushLog(room, res.log);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
@@ -1031,14 +1056,89 @@ export class RoomManager {
     room.matchWinnerId = null;
     room.matchWinnerTeam = null;
     room.roundUnlockedByUser = {};
+    room.kickedIds = [];
     for (const p of room.players) {
       p.hand = [];
       p.calledUno = false;
+      p.eliminated = false;
       p.botControlled = false;
       p.score = 0;
       p.team = undefined;
     }
     await this.persistAndBroadcast(room);
+  }
+
+  async endGameByHost(socket: IOSocket): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'playing') throw new Error('Game not active');
+
+    this.clearGameTimers(room.code);
+    this.promoteQueuedSpectators(room);
+
+    room.status = 'lobby';
+    room.game = null;
+    room.roundUnlockedByUser = {};
+    room.kickedIds = [];
+    for (const p of room.players) {
+      p.hand = [];
+      p.calledUno = false;
+      p.eliminated = false;
+      p.botControlled = false;
+    }
+    this.pushLog(room, makeLog('game_ended_by_host', { player: user.displayName }));
+    await this.persistAndBroadcast(room);
+  }
+
+  async closeRoomByHost(socket: IOSocket): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+
+    this.clearGameTimers(room.code);
+    const socketsInRoom = await this.io.in(room.code).fetchSockets();
+    const userIds = new Set<string>([
+      ...room.players.filter((p) => !p.isBot).map((p) => p.id),
+      ...room.spectators.map((s) => s.id),
+    ]);
+
+    this.rooms.delete(room.code);
+    await deleteRoom(room.code);
+    await Promise.all(Array.from(userIds).map((uid) => setUserActiveRoom(uid, null)));
+
+    for (const sock of socketsInRoom) {
+      this.socketToRoom.delete(sock.id);
+      await sock.leave(room.code);
+      sock.emit('room:closed', { reason: 'HOST_CLOSED' });
+    }
+  }
+
+  async kickMidGame(socket: IOSocket, targetPlayerId: string): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (targetPlayerId === user.id) throw new Error('Host cannot kick self');
+
+    const target = room.players.find((p) => p.id === targetPlayerId && !p.isBot);
+    if (!target) throw new Error('Target must be a human player');
+
+    target.connected = false;
+    target.botControlled = true;
+    room.kickedIds = [...(room.kickedIds ?? []), target.id];
+    await setUserActiveRoom(target.id, null);
+
+    const targetSocketId = this.activeSockets.get(target.id);
+    if (targetSocketId) {
+      const targetSocket = this.io.sockets.sockets.get(targetSocketId);
+      if (targetSocket) {
+        this.socketToRoom.delete(targetSocketId);
+        await targetSocket.leave(room.code);
+        targetSocket.emit('room:closed', { reason: 'KICKED' });
+      }
+    }
+
+    this.pushLog(room, makeLog('player_kicked_midgame', { player: target.displayName }));
+    await this.persistAndBroadcast(room);
+    this.scheduleTurnAndBots(room);
   }
 
   async toggleSpectatorQueue(socket: IOSocket, wantsToJoin: boolean): Promise<void> {
@@ -1294,5 +1394,24 @@ export class RoomManager {
     };
     this.io.to(room.code).emit('taunt:burst', burst);
     this.io.to(room.code).emit('game:sfx', { sound: 'emote' });
+  }
+
+  async sendSoundboard(socket: IOSocket, sound: SoundboardKey): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    const now = Date.now();
+    if (now - (this.lastSoundboardAt.get(socket.id) ?? 0) < 3000) {
+      return;
+    }
+    if (!VALID_SOUNDBOARD.has(sound)) return;
+    this.lastSoundboardAt.set(socket.id, now);
+
+    const burst: SoundboardBurst = {
+      id: `sb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      senderId: user.id,
+      senderName: user.displayName,
+      sound,
+      timestamp: Date.now(),
+    };
+    this.io.to(room.code).emit('soundboard:burst', burst);
   }
 }

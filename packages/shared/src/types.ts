@@ -2,8 +2,8 @@ export type CardColor = 'red' | 'blue' | 'green' | 'yellow';
 export type WildColor = CardColor | 'wild';
 
 export type NumberValue = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
-export type ActionValue = 'skip' | 'reverse' | 'draw2';
-export type WildValue = 'wild' | 'wild4';
+export type ActionValue = 'skip' | 'reverse' | 'draw2' | 'discard_all';
+export type WildValue = 'wild' | 'wild4' | 'wild6' | 'wild10';
 export type CardValue = NumberValue | ActionValue | WildValue;
 
 export interface Card {
@@ -105,6 +105,8 @@ export interface HouseRules {
   gameMode: GameMode;
   targetScore: TargetScore;
   chaosMode: boolean;
+  noMercyMode: boolean;
+  startingHandSize: 5 | 7 | 10;
 }
 
 export type GamePhase =
@@ -128,6 +130,7 @@ export interface PlayerSeat {
   botControlled: boolean;
   hand: Card[];
   calledUno: boolean;
+  eliminated?: boolean;
   wins?: number;
   team?: 'A' | 'B';
   score?: number;
@@ -164,7 +167,7 @@ export interface GameState {
   direction: 1 | -1;
   currentPlayerIndex: number;
   pendingDraw: number;
-  pendingDrawType: 'draw2' | 'wild4' | null;
+  pendingDrawType: 'draw2' | 'wild4' | 'wild6' | 'wild10' | null;
   hasDrawnThisTurn: boolean;
   lastDrawnCardId: string | null;
   pendingWildCardId: string | null;
@@ -202,6 +205,7 @@ export interface RoomState {
   matchWinnerId?: string | null;
   matchWinnerTeam?: 'A' | 'B' | null;
   roundUnlockedByUser?: Record<string, AchievementId[]>;
+  kickedIds?: string[];
   chat: ChatMessage[];
   eventLog: GameLogEntry[];
   createdAt: number;
@@ -233,6 +237,7 @@ export interface SanitizedPlayerSeat {
   botControlled: boolean;
   cardCount: number;
   calledUno: boolean;
+  eliminated: boolean;
   wins: number;
   team?: 'A' | 'B';
   score: number;
@@ -247,7 +252,7 @@ export interface SanitizedGameState {
   direction: 1 | -1;
   currentPlayerIndex: number;
   pendingDraw: number;
-  pendingDrawType: 'draw2' | 'wild4' | null;
+  pendingDrawType: 'draw2' | 'wild4' | 'wild6' | 'wild10' | null;
   hasDrawnThisTurn: boolean;
   lastDrawnCardId: string | null;
   wild4PlayerId: string | null;
@@ -311,6 +316,28 @@ export interface EmoteBurst {
   timestamp: number;
 }
 
+export type SoundboardKey = 'airhorn' | 'rimshot' | 'applause' | 'dramatic';
+
+export interface SoundboardBurst {
+  id: string;
+  senderId: string;
+  senderName: string;
+  sound: SoundboardKey;
+  timestamp: number;
+}
+
+export interface MatchHistoryEntry {
+  id: string;
+  timestamp: number;
+  won: boolean;
+  mode: GameMode;
+  noMercy: boolean;
+  chaos: boolean;
+  points: number;
+  playerCount: number;
+  winnerName: string;
+}
+
 export interface ActionResponse<T = void> {
   ok: boolean;
   error?: string;
@@ -363,6 +390,12 @@ export interface ClientToServerEvents {
   'room:rematch': (cb?: (res: ActionResponse) => void) => void;
   'room:return_lobby': (cb?: (res: ActionResponse) => void) => void;
   'room:toggle_pause': (cb?: (res: ActionResponse) => void) => void;
+  'room:end_game': (cb?: (res: ActionResponse) => void) => void;
+  'room:close': (cb?: (res: ActionResponse) => void) => void;
+  'room:kick_midgame': (
+    payload: { targetPlayerId: string },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
   'spectator:queue_next': (
     payload: { wantsToJoin: boolean },
     cb?: (res: ActionResponse) => void,
@@ -414,6 +447,10 @@ export interface ClientToServerEvents {
     payload: { phraseKey: string },
     cb?: (res: ActionResponse) => void,
   ) => void;
+  'soundboard:send': (
+    payload: { sound: SoundboardKey },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
 }
 
 export interface ServerToClientEvents {
@@ -422,6 +459,7 @@ export interface ServerToClientEvents {
   'chat:message': (msg: ChatMessage) => void;
   'emote:burst': (burst: EmoteBurst) => void;
   'taunt:burst': (burst: TauntBurst) => void;
+  'soundboard:burst': (burst: SoundboardBurst) => void;
   'game:sfx': (payload: { sound: string }) => void;
   'session:taken_over': (payload: { message: string }) => void;
 }

@@ -364,6 +364,62 @@ export const th = {
   ach_eagle_eye_desc: 'กดจับเพื่อนที่ลืมพูด UNO สำเร็จ',
   ach_veteran_10: 'เซียนประจำโต๊ะ',
   ach_veteran_10_desc: 'เล่นครบ 10 เกม',
+
+  // Clean Lobby, No Mercy & Starting Hand
+  lobbyTabMode: 'โหมด & พื้นฐาน',
+  lobbyTabRules: 'กติกาเสริม',
+  presetNoMercy: 'No Mercy 💀',
+  startingHandLabel: 'ไพ่เริ่มต้น',
+  ruleNoMercy: 'UNO No Mercy 💀',
+  ruleNoMercyDesc: 'มีไพ่ Discard All / +6 / +10 ซ้อนจั่วไต่ระดับได้ และครบ 25 ใบคัดออก!',
+  guideDiscardAll: 'Discard All (ทิ้งยกสี)',
+  guideDiscardAllDesc: 'ทิ้งไพ่สีเดียวกันทั้งหมดในมือรวดเดียว (เฉพาะโหมด No Mercy)',
+  guideWild610: 'Wild +6 / +10',
+  guideWild610Desc: 'เปลี่ยนสีและสั่งคนถัดไปจั่ว +6 หรือ +10 (ซ้อนการ์ดที่แรงเท่ากันหรือมากกว่าได้)',
+  youEliminatedBanner: 'ไพ่ในมือครบ 25 ใบ! คุณถูกคัดออกจากตานี้ (Mercy Rule)',
+  log_played_discard_all: '{player} ทิ้งไพ่สี {color} ยกชุด {count} ใบ!',
+  log_played_wild6: '{player} ลง Wild +6 เลือกสี {color} (สะสม +{total})',
+  log_played_wild10: '{player} ลง Wild +10 เลือกสี {color} (สะสม +{total})',
+  log_player_eliminated: '💀 {player} ไพ่ครบ 25 ใบ ถูกคัดออกจากเกม!',
+  log_player_won_mercy: '🏆 {player} รอดเป็นคนสุดท้ายและชนะตานี้!',
+
+  // Host Controls (End Game / Close Room / Kick Mid-Game)
+  hostMenuTitle: 'จัดการห้อง (หัวห้อง)',
+  endGameBtn: 'จบเกมกลับล็อบบี้',
+  endGameDesc: 'ยกเลิกตานี้และพาทุกคนกลับไปตั้งกติกาใหม่ (ไม่นับคะแนน)',
+  closeRoomBtn: 'ปิดห้องทิ้ง',
+  confirmEndGameTitle: 'ยืนยันจบเกมกลางคัน?',
+  confirmEndGameDesc: 'ตานี้จะถูกยกเลิกโดยไม่นับสถิติ และทุกคนจะกลับไปยังหน้าล็อบบี้',
+  confirmCloseRoomTitle: 'ยืนยันปิดห้องทิ้ง?',
+  confirmCloseRoomDesc: 'ห้องนี้จะถูกลบถาวรและผู้เล่นทุกคนจะถูกพากลับหน้าแรก',
+  cancelBtn: 'ยกเลิก',
+  kickMidGameTitle: 'เชิญผู้เล่นออกกลางเกม (ให้บอทเล่นแทน)',
+  roomClosedNotice: 'หัวห้องได้ปิดห้องนี้เรียบร้อยแล้ว',
+  kickedNotice: 'คุณถูกเชิญออกจากห้อง',
+  KICKED_FROM_ROOM: 'คุณถูกเชิญออกจากห้องนี้ระหว่างเกม',
+  log_game_ended_by_host: '{player} (หัวห้อง) สั่งจบเกมกลับสู่ล็อบบี้',
+  log_player_kicked_midgame: '{player} ถูกเชิญออกจากเกม (บอทรับช่วงต่อ)',
+
+  // Custom Photo Avatar, Match History & Victory Card
+  uploadPhotoBtn: 'อัปโหลดรูป',
+  resetAvatarBtn: 'ลบรูป',
+  loginToUploadPhoto: 'เข้าสู่ระบบเพื่อใช้รูปตัวเอง',
+  customPhotoActive: 'กำลังใช้รูปโปรไฟล์ของคุณเอง',
+  errAccountForAvatar: 'ต้องเข้าสู่ระบบสมาชิกก่อนจึงจะอัปโหลดรูปโปรไฟล์ได้',
+  errAvatarInvalid: 'ไฟล์รูปไม่ถูกต้อง หรือมีขนาดใหญ่เกินไป (รองรับ PNG/JPG/WebP)',
+  accTabHistory: 'ประวัติ',
+  noHistoryYet: 'ยังไม่มีประวัติการเล่น (เล่นจบ 1 ตาเพื่อบันทึก)',
+  historyWin: 'ชนะ',
+  historyLoss: 'แพ้',
+  historyWinner: 'ผู้ชนะ: {name}',
+  saveVictoryCardBtn: 'บันทึกการ์ดผลชนะ (PNG)',
+
+  // Party Soundboard
+  soundboardLabel: 'Soundboard ปาร์ตี้',
+  sb_airhorn: 'แตรปาร์ตี้ 🎺',
+  sb_rimshot: 'กลองตลก 🥁',
+  sb_applause: 'ปรบมือ 👏',
+  sb_dramatic: 'ดราม่า 😱',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

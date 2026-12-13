@@ -97,6 +97,18 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
     wrap(cb, () => manager.togglePause(socket));
   });
 
+  socket.on('room:end_game', (cb) => {
+    wrap(cb, () => manager.endGameByHost(socket));
+  });
+
+  socket.on('room:close', (cb) => {
+    wrap(cb, () => manager.closeRoomByHost(socket));
+  });
+
+  socket.on('room:kick_midgame', (payload, cb) => {
+    wrap(cb, () => manager.kickMidGame(socket, payload.targetPlayerId));
+  });
+
   socket.on('spectator:queue_next', (payload, cb) => {
     wrap(cb, () => manager.toggleSpectatorQueue(socket, payload.wantsToJoin));
   });
@@ -155,6 +167,10 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
 
   socket.on('taunt:send', (payload, cb) => {
     wrap(cb, () => manager.sendTaunt(socket, payload.phraseKey));
+  });
+
+  socket.on('soundboard:send', (payload, cb) => {
+    wrap(cb, () => manager.sendSoundboard(socket, payload.sound));
   });
 
   socket.on('disconnect', () => {

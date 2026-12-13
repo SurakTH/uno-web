@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { I18nProvider } from './i18n/index.tsx';
+import { I18nProvider, useI18n } from './i18n/index.tsx';
 import { PreferencesProvider } from './lib/preferences.tsx';
 import { useAuth } from './hooks/useAuth.ts';
 import { useRoom } from './hooks/useRoom.ts';
@@ -12,6 +12,7 @@ import { GameTable } from './components/GameTable.tsx';
 import { TakenOverModal } from './components/ActionOverlays.tsx';
 
 function UnoAppInner() {
+  const { t } = useI18n();
   const {
     token,
     user,
@@ -29,6 +30,9 @@ function UnoAppInner() {
     room,
     emotes,
     taunts,
+    soundboard,
+    closedReason,
+    setClosedReason,
     takenOver,
     setTakenOver,
     connected,
@@ -48,6 +52,9 @@ function UnoAppInner() {
     rematch,
     returnLobby,
     togglePause,
+    endGame,
+    closeRoom,
+    kickMidGame,
     toggleSpectatorQueue,
     playCard,
     playCards,
@@ -63,6 +70,7 @@ function UnoAppInner() {
     sendChat,
     sendEmote,
     sendTaunt,
+    sendSoundboard,
   } = useRoom(token);
 
   const [authOpen, setAuthOpen] = useState(false);
@@ -108,6 +116,14 @@ function UnoAppInner() {
     }
   }, [connected, room, loading, activeRoomCode, joinRoom, setActiveRoomCode]);
 
+  // Clear activeRoomCode if room was closed or player was kicked
+  useEffect(() => {
+    if (closedReason) {
+      explicitlyLeftRef.current = true;
+      setActiveRoomCode(null);
+    }
+  }, [closedReason, setActiveRoomCode]);
+
   // Refresh user stats & achievements when a round finishes
   useEffect(() => {
     if (room?.game?.phase === 'finished') {
@@ -152,6 +168,21 @@ function UnoAppInner() {
             }
           }}
         />
+      )}
+
+      {!room && closedReason && (
+        <div className="mx-auto mt-4 flex max-w-2xl items-center justify-between gap-3 rounded-2xl border-2 border-amber-400/70 bg-[#10131e]/95 px-4 py-3 text-sm font-bold text-amber-200 shadow-xl">
+          <span>
+            {closedReason === 'KICKED' ? t('kickedNotice') : t('roomClosedNotice')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setClosedReason(null)}
+            className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-black text-white hover:bg-white/20"
+          >
+            OK
+          </button>
+        </div>
       )}
 
       {!room ? (
@@ -200,6 +231,11 @@ function UnoAppInner() {
           onRemovePlayer={removePlayer}
           onStartGame={startGame}
           onLeaveRoom={handleLeave}
+          onCloseRoom={async () => {
+            explicitlyLeftRef.current = true;
+            await closeRoom();
+            setActiveRoomCode(null);
+          }}
           onSendChat={sendChat}
         />
       ) : (
@@ -207,9 +243,17 @@ function UnoAppInner() {
           room={room}
           emotes={emotes}
           taunts={taunts}
+          soundboard={soundboard}
           muted={muted}
           onToggleMute={handleToggleMute}
           onTogglePause={togglePause}
+          onEndGame={endGame}
+          onCloseRoom={async () => {
+            explicitlyLeftRef.current = true;
+            await closeRoom();
+            setActiveRoomCode(null);
+          }}
+          onKickMidGame={kickMidGame}
           onPlayCard={playCard}
           onPlayCards={playCards}
           onJumpIn={jumpIn}
@@ -228,6 +272,7 @@ function UnoAppInner() {
           onSendChat={sendChat}
           onSendEmote={sendEmote}
           onSendTaunt={sendTaunt}
+          onSendSoundboard={sendSoundboard}
         />
       )}
 

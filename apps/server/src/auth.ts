@@ -7,6 +7,7 @@ import {
   getUserActiveRoom,
   loadAccountById,
   loadAccountByUsername,
+  loadMatchHistory,
   loadRoom,
   loadSession,
   loadUserStats,
@@ -17,6 +18,7 @@ import {
 
 const DEFAULT_AVATARS = ['🦊', '🐼', '🐯', '🦁', '🐸', '🐙', '🦄', '🐝'];
 const VALID_CARD_BACKS: readonly CardBackSkin[] = ['classic', 'gold', 'cyber', 'sakura', 'galaxy'];
+const DATA_IMAGE_RE = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/;
 
 function sanitizeCardBack(val: unknown): CardBackSkin {
   if (typeof val === 'string' && (VALID_CARD_BACKS as readonly string[]).includes(val)) {
@@ -40,9 +42,21 @@ function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, storedBuf);
 }
 
-function sanitizeAvatar(avatar: unknown): string {
-  if (typeof avatar === 'string' && avatar.trim().length > 0 && avatar.trim().length <= 8) {
-    return avatar.trim();
+function sanitizeAvatar(avatar: unknown, allowCustomImage = false): string {
+  if (typeof avatar === 'string') {
+    const trimmed = avatar.trim();
+    if (trimmed.startsWith('data:image/')) {
+      if (!allowCustomImage) {
+        throw new Error('ACCOUNT_REQUIRED_FOR_AVATAR');
+      }
+      if (!DATA_IMAGE_RE.test(trimmed) || trimmed.length > 140_000) {
+        throw new Error('AVATAR_INVALID');
+      }
+      return trimmed;
+    }
+    if (trimmed.length > 0 && trimmed.length <= 8) {
+      return trimmed;
+    }
   }
   return DEFAULT_AVATARS[Math.floor(Math.random() * DEFAULT_AVATARS.length)];
 }
@@ -128,7 +142,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       }
 
       const displayName = sanitizeDisplayName(req.body?.displayName, rawUsername);
-      const avatar = sanitizeAvatar(req.body?.avatar);
+      const avatar = sanitizeAvatar(req.body?.avatar, true);
       const cardBack = sanitizeCardBack(req.body?.cardBack);
       const id = `user_${crypto.randomUUID()}`;
       const account = {
@@ -225,7 +239,10 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       const updated: AuthUser = {
         ...user,
         displayName: sanitizeDisplayName(req.body?.displayName, user.displayName),
-        avatar: req.body?.avatar ? sanitizeAvatar(req.body.avatar) : user.avatar,
+        avatar:
+          req.body?.avatar !== undefined
+            ? sanitizeAvatar(req.body.avatar, !user.isGuest)
+            : user.avatar,
         cardBack: req.body?.cardBack ? sanitizeCardBack(req.body.cardBack) : (user.cardBack ?? 'classic'),
       };
 
@@ -247,6 +264,34 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       }
 
       res.json({ user: updated });
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') {
+        res.status(403).json({ error: msg });
+        return;
+      }
+      if (msg === 'AVATAR_INVALID') {
+        res.status(400).json({ error: msg });
+        return;
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  router.get('/history', async (req: Request, res: Response) => {
+    try {
+      const token = extractBearerToken(req);
+      if (!token) {
+        res.status(401).json({ error: 'UNAUTHORIZED' });
+        return;
+      }
+      const user = await loadSession(token);
+      if (!user) {
+        res.status(401).json({ error: 'SESSION_EXPIRED' });
+        return;
+      }
+      const history = user.isGuest ? [] : await loadMatchHistory(user.id);
+      res.json({ history });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

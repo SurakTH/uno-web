@@ -377,6 +377,35 @@ class SoundEngine {
         this.tone(523.25, 0.09, 'sine', 0.18, 0);
         this.tone(392.0, 0.14, 'sine', 0.18, 0.08);
         break;
+      case 'eliminated':
+        this.tone(320, 0.18, 'sawtooth', 0.25, 0, 140);
+        this.tone(180, 0.32, 'sawtooth', 0.28, 0.14, 75);
+        break;
+      case 'sb_airhorn':
+        [0, 0.14, 0.28].forEach((d, idx) => {
+          const dur = idx === 2 ? 0.36 : 0.1;
+          this.tone(392.0, dur, 'sawtooth', 0.22, d);
+          this.tone(493.88, dur, 'sawtooth', 0.18, d);
+          this.tone(587.33, dur, 'sawtooth', 0.18, d);
+        });
+        break;
+      case 'sb_rimshot':
+        this.tone(130, 0.08, 'sine', 0.28, 0, 60);
+        this.cardSnap(0.11, 1800, 0.24);
+        this.cardSnap(0.24, 3400, 0.28);
+        this.tone(180, 0.09, 'triangle', 0.2, 0.24, 90);
+        break;
+      case 'sb_applause':
+        [0, 0.06, 0.13, 0.19, 0.26, 0.33, 0.41, 0.5].forEach((d, i) => {
+          this.cardSnap(d, 1300 + (i % 3) * 350, 0.16);
+        });
+        break;
+      case 'sb_dramatic':
+        this.tone(196.0, 0.14, 'sawtooth', 0.24, 0);
+        this.tone(196.0, 0.14, 'sawtooth', 0.24, 0.16);
+        this.tone(155.56, 0.45, 'sawtooth', 0.3, 0.34);
+        this.tone(233.08, 0.45, 'triangle', 0.22, 0.34);
+        break;
       case 'draw':
         this.cardSnap(0, 950, 0.18);
         this.tone(290, 0.09, 'sine', 0.18, 0.02, 340);

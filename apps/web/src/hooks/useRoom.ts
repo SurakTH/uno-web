@@ -6,6 +6,8 @@ import type {
   EmoteBurst,
   HouseRules,
   SanitizedRoomState,
+  SoundboardBurst,
+  SoundboardKey,
   TauntBurst,
 } from '@uno/shared';
 import { getSocket, type UnoSocket } from '../lib/socket.ts';
@@ -15,6 +17,8 @@ export function useRoom(token: string | null) {
   const [room, setRoom] = useState<SanitizedRoomState | null>(null);
   const [emotes, setEmotes] = useState<EmoteBurst[]>([]);
   const [taunts, setTaunts] = useState<TauntBurst[]>([]);
+  const [soundboard, setSoundboard] = useState<SoundboardBurst | null>(null);
+  const [closedReason, setClosedReason] = useState<string | null>(null);
   const [takenOver, setTakenOver] = useState(false);
   const [connected, setConnected] = useState(false);
   const socketRef = useRef<UnoSocket | null>(null);
@@ -33,9 +37,11 @@ export function useRoom(token: string | null) {
     };
     const onState = (next: SanitizedRoomState) => {
       setRoom(next);
+      setClosedReason(null);
     };
-    const onClosed = () => {
+    const onClosed = (payload?: { reason?: string }) => {
       setRoom(null);
+      setClosedReason(payload?.reason ?? 'HOST_CLOSED');
     };
     const onChat = (msg: ChatMessage) => {
       setRoom((prev) => (prev ? { ...prev, chat: [...prev.chat.slice(-49), msg] } : prev));
@@ -52,6 +58,13 @@ export function useRoom(token: string | null) {
         setTaunts((prev) => prev.filter((t) => t.id !== burst.id));
       }, 3200);
     };
+    const onSoundboard = (burst: SoundboardBurst) => {
+      setSoundboard(burst);
+      soundEngine.play(`sb_${burst.sound}`);
+      setTimeout(() => {
+        setSoundboard((prev) => (prev?.id === burst.id ? null : prev));
+      }, 2600);
+    };
     const onSfx = ({ sound }: { sound: string }) => {
       soundEngine.play(sound);
     };
@@ -66,6 +79,7 @@ export function useRoom(token: string | null) {
     socket.on('chat:message', onChat);
     socket.on('emote:burst', onEmote);
     socket.on('taunt:burst', onTaunt);
+    socket.on('soundboard:burst', onSoundboard);
     socket.on('game:sfx', onSfx);
     socket.on('session:taken_over', onTakenOver);
 
@@ -81,6 +95,7 @@ export function useRoom(token: string | null) {
       socket.off('chat:message', onChat);
       socket.off('emote:burst', onEmote);
       socket.off('taunt:burst', onTaunt);
+      socket.off('soundboard:burst', onSoundboard);
       socket.off('game:sfx', onSfx);
       socket.off('session:taken_over', onTakenOver);
     };
@@ -191,6 +206,22 @@ export function useRoom(token: string | null) {
     [emitAsync],
   );
 
+  const endGame = useCallback(
+    () => emitAsync((s, cb) => s.emit('room:end_game', cb)),
+    [emitAsync],
+  );
+
+  const closeRoom = useCallback(async () => {
+    await emitAsync((s, cb) => s.emit('room:close', cb));
+    setRoom(null);
+  }, [emitAsync]);
+
+  const kickMidGame = useCallback(
+    (targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('room:kick_midgame', { targetPlayerId }, cb)),
+    [emitAsync],
+  );
+
   const toggleSpectatorQueue = useCallback(
     (wantsToJoin: boolean) =>
       emitAsync((s, cb) => s.emit('spectator:queue_next', { wantsToJoin }, cb)),
@@ -275,10 +306,18 @@ export function useRoom(token: string | null) {
     [emitAsync],
   );
 
+  const sendSoundboard = useCallback(
+    (sound: SoundboardKey) => emitAsync((s, cb) => s.emit('soundboard:send', { sound }, cb)),
+    [emitAsync],
+  );
+
   return {
     room,
     emotes,
     taunts,
+    soundboard,
+    closedReason,
+    setClosedReason,
     takenOver,
     setTakenOver,
     connected,
@@ -298,6 +337,9 @@ export function useRoom(token: string | null) {
     rematch,
     returnLobby,
     togglePause,
+    endGame,
+    closeRoom,
+    kickMidGame,
     toggleSpectatorQueue,
     playCard,
     playCards,
@@ -313,5 +355,6 @@ export function useRoom(token: string | null) {
     sendChat,
     sendEmote,
     sendTaunt,
+    sendSoundboard,
   };
 }

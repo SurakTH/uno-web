@@ -16,6 +16,8 @@ const CARD_GUIDE_ITEMS: Array<{ card: Card; titleKey: string; descKey: string }>
   { card: { id: 'g_d2', color: 'red', value: 'draw2' }, titleKey: 'guideDraw2', descKey: 'guideDraw2Desc' },
   { card: { id: 'g_w', color: 'wild', value: 'wild' }, titleKey: 'guideWild', descKey: 'guideWildDesc' },
   { card: { id: 'g_w4', color: 'wild', value: 'wild4' }, titleKey: 'guideWild4', descKey: 'guideWild4Desc' },
+  { card: { id: 'g_da', color: 'red', value: 'discard_all' }, titleKey: 'guideDiscardAll', descKey: 'guideDiscardAllDesc' },
+  { card: { id: 'g_w10', color: 'wild', value: 'wild10' }, titleKey: 'guideWild610', descKey: 'guideWild610Desc' },
   { card: { id: 'g_0', color: 'yellow', value: '0' }, titleKey: 'guideZeroSeven', descKey: 'guideZeroSevenDesc' },
   { card: { id: 'g_7', color: 'red', value: '7' }, titleKey: 'guideCombo', descKey: 'guideComboDesc' },
 ];
@@ -26,6 +28,7 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
   if (!open) return null;
 
   const items = [
+    ['noMercyMode', 'ruleNoMercy', 'ruleNoMercyDesc'],
     ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
     ['multiPlayNumbers', 'ruleMultiPlay', 'ruleMultiPlayDesc'],
     ['jumpIn', 'ruleJumpIn', 'ruleJumpInDesc'],

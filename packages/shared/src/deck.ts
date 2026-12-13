@@ -16,11 +16,11 @@ export const NUMBER_VALUES: readonly NumberValue[] = [
 ];
 
 /**
- * Generates a standard 108-card UNO deck:
- * - For each of the 4 colors: one '0', two each of '1'-'9', 'skip', 'reverse', 'draw2' (25 * 4 = 100)
- * - Four 'wild' and four 'wild4' cards (8)
+ * Generates a standard 108-card UNO deck, or 120-card UNO No Mercy deck when `noMercyMode` is true:
+ * - Standard: 100 colored cards + 4 wild + 4 wild4 (108)
+ * - No Mercy extras: 2x 'discard_all' per color (8) + 2x 'wild6' + 2x 'wild10' (4) -> 120 cards
  */
-export function createUnoDeck(): Card[] {
+export function createUnoDeck(noMercyMode = false): Card[] {
   const deck: Card[] = [];
   let seq = 1;
 
@@ -42,11 +42,22 @@ export function createUnoDeck(): Card[] {
       pushCard(color, action);
       pushCard(color, action);
     }
+    if (noMercyMode) {
+      pushCard(color, 'discard_all');
+      pushCard(color, 'discard_all');
+    }
   }
 
   for (let i = 0; i < 4; i++) {
     pushCard('wild', 'wild');
     pushCard('wild', 'wild4');
+  }
+
+  if (noMercyMode) {
+    for (let i = 0; i < 2; i++) {
+      pushCard('wild', 'wild6');
+      pushCard('wild', 'wild10');
+    }
   }
 
   return deck;

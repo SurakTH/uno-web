@@ -48,8 +48,12 @@ const BURST_KEYS = new Set([
   'played_reverse',
   'played_draw2_stack',
   'played_draw2_hit',
+  'played_discard_all',
   'played_wild',
   'played_wild4',
+  'played_wild6',
+  'played_wild10',
+  'player_eliminated',
   'played_combo',
   'played_jump_in',
   'called_uno',
@@ -69,6 +73,9 @@ const SHAKE_KEYS = new Set([
   'played_draw2_stack',
   'played_draw2_hit',
   'played_wild4',
+  'played_wild6',
+  'played_wild10',
+  'player_eliminated',
   'caught_uno',
   'challenge_lost',
 ]);
@@ -208,9 +215,13 @@ export function ArenaCenter({
             ? 'REVERSE!'
             : summary.key === 'played_draw2_stack' || summary.key === 'played_draw2_hit'
               ? `+${summary.params?.total ?? summary.params?.count ?? 2}!`
-              : summary.key === 'played_wild4'
-                ? `+${summary.params?.total ?? 4}!`
-                : summary.key === 'played_zero_rotate'
+              : summary.key === 'played_discard_all'
+                ? `ALL ×${summary.params?.count ?? 1}!`
+                : summary.key === 'played_wild4' || summary.key === 'played_wild6' || summary.key === 'played_wild10'
+                  ? `+${summary.params?.total ?? 4}!`
+                  : summary.key === 'player_eliminated'
+                    ? '💀 KO 25+!'
+                    : summary.key === 'played_zero_rotate'
                   ? '0 ROTATE!'
                   : summary.key === 'played_seven_swap'
                     ? '7 SWAP!'

@@ -1,5 +1,5 @@
 import { CARD_COLORS } from './deck.js';
-import { getJumpInCardIds, getPlayableCardIds, isNumberCard, nextPlayerIndex } from './engine.js';
+import { getJumpInCardIds, getPlayableCardIds, isNumberCard, nextActivePlayerIndex } from './engine.js';
 import type { BotDifficulty, Card, CardColor, GameState, HouseRules, PlayerSeat } from './types.js';
 
 export type BotDecision =
@@ -36,9 +36,24 @@ function pickMostCommonColor(
   return bestColors[Math.floor(rng() * bestColors.length)] ?? allowed[0] ?? 'red';
 }
 
-function cardScore(card: Card, nextOpponentCardCount: number, difficulty: BotDifficulty): number {
+function cardScore(
+  card: Card,
+  nextOpponentCardCount: number,
+  difficulty: BotDifficulty,
+  hand: readonly Card[],
+): number {
   if (difficulty === 'easy') return 1;
 
+  if (card.value === 'discard_all') {
+    const sameColorCount = hand.filter((c) => c.color === card.color).length;
+    return 55 + sameColorCount * 15;
+  }
+  if (card.value === 'wild10') {
+    return nextOpponentCardCount <= 3 ? 99 : 28;
+  }
+  if (card.value === 'wild6') {
+    return nextOpponentCardCount <= 3 ? 97 : 25;
+  }
   if (card.value === 'wild4') {
     return difficulty === 'hard' ? (nextOpponentCardCount <= 2 ? 95 : 15) : 35;
   }
@@ -106,9 +121,9 @@ export function decideBotMove(
   }
 
   if (game.phase === 'awaiting_swap_target') {
-    const others = players.filter((p) => p.id !== botId);
+    const others = players.filter((p) => p.id !== botId && !p.eliminated);
     if (difficulty === 'easy') {
-      const target = others[Math.floor(rng() * others.length)];
+      const target = others[Math.floor(rng() * others.length)] ?? players.find((p) => p.id !== botId)!;
       return { type: 'choose_swap', targetPlayerId: target.id };
     }
     const sorted = [...others].sort((a, b) => a.hand.length - b.hand.length);
@@ -116,19 +131,23 @@ export function decideBotMove(
   }
 
   if (game.phase === 'awaiting_wild4_response') {
-    if (rules.stackDraw4) {
-      const wild4 = bot.hand.find((c) => c.value === 'wild4');
-      if (wild4) {
+    if (rules.stackDraw4 || rules.noMercyMode) {
+      const stackCard = bot.hand.find(
+        (c) =>
+          c.value === 'wild4' ||
+          (rules.noMercyMode && (c.value === 'wild6' || c.value === 'wild10')),
+      );
+      if (stackCard) {
         const chosenColor =
           difficulty === 'easy'
             ? CARD_COLORS[Math.floor(rng() * CARD_COLORS.length)]
             : pickMostCommonColor(
-                bot.hand.filter((c) => c.id !== wild4.id),
+                bot.hand.filter((c) => c.id !== stackCard.id),
                 rng,
               );
         return {
           type: 'play_card',
-          cardId: wild4.id,
+          cardId: stackCard.id,
           chosenColor,
           callUnoFirst: bot.hand.length === 2 && shouldBotPreCallUno(difficulty, rng),
         };
@@ -163,7 +182,7 @@ export function decideBotMove(
   }
 
   const playableCards = bot.hand.filter((c) => playableIds.includes(c.id));
-  const nextIdx = nextPlayerIndex(botIdx, game.direction, players.length, 1);
+  const nextIdx = nextActivePlayerIndex(players, botIdx, game.direction, 1);
   const nextOpponentCards = players[nextIdx]?.hand.length ?? 7;
 
   let chosen: Card;
@@ -172,7 +191,8 @@ export function decideBotMove(
   } else {
     const scored = [...playableCards].sort(
       (a, b) =>
-        cardScore(b, nextOpponentCards, difficulty) - cardScore(a, nextOpponentCards, difficulty),
+        cardScore(b, nextOpponentCards, difficulty, bot.hand) -
+        cardScore(a, nextOpponentCards, difficulty, bot.hand),
     );
     chosen = scored[0];
   }

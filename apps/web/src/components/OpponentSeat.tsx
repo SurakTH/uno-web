@@ -35,9 +35,11 @@ export function OpponentSeat({
     return (
       <div
         className={`relative flex shrink-0 items-center gap-2 rounded-2xl border-2 px-2.5 py-1.5 backdrop-blur-md transition-all duration-200 ${
-          isTurn
-            ? 'border-[#ffe55c] bg-[#ffbe3d]/25 shadow-[0_0_16px_rgba(255,229,92,0.45)]'
-            : 'border-white/25 bg-[#10131e]/80'
+          player.eliminated
+            ? 'border-red-500/40 bg-black/60 opacity-55 grayscale'
+            : isTurn
+              ? 'border-[#ffe55c] bg-[#ffbe3d]/25 shadow-[0_0_16px_rgba(255,229,92,0.45)]'
+              : 'border-white/25 bg-[#10131e]/80'
         }`}
       >
         {emotes.map((em) => (
@@ -79,8 +81,11 @@ export function OpponentSeat({
                 {player.team}
               </span>
             )}
-            {player.calledUno && player.cardCount === 1 && (
+            {player.calledUno && player.cardCount === 1 && !player.eliminated && (
               <span className="rounded bg-red-600 px-1 text-[9px] font-black text-white">UNO!</span>
+            )}
+            {player.eliminated && (
+              <span className="rounded bg-red-700 px-1 text-[9px] font-black text-white">KO 25+</span>
             )}
             {isTurn && (player.isBot || player.botControlled) && (
               <span className="animate-pulse text-[10px] font-black text-[#ffbe3d]">•••</span>
@@ -244,7 +249,12 @@ export function OpponentSeat({
             •••
           </span>
         )}
-        {player.calledUno && player.cardCount === 1 && (
+        {player.eliminated && (
+          <span className="rounded-md border border-red-400 bg-red-700 px-1.5 py-0.5 text-[10px] font-black text-white shadow">
+            💀 KO 25+
+          </span>
+        )}
+        {player.calledUno && player.cardCount === 1 && !player.eliminated && (
           <span className="rounded-md border border-white bg-gradient-to-r from-[#e52521] to-[#f97316] px-1.5 py-0.5 text-[10px] font-black text-white shadow">
             {t('unoBadge')}
           </span>

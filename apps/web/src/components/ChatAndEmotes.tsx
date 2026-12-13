@@ -1,9 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { MessageSquare, Send, Smile, X } from 'lucide-react';
-import type { ChatMessage, GameLogEntry } from '@uno/shared';
+import type { ChatMessage, GameLogEntry, SoundboardKey } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { AvatarPortrait } from './AvatarPortrait.tsx';
 
 const QUICK_EMOTES = ['😂', '😱', '🔥', '👏', '😭', 'GG'];
+const SOUNDBOARD_ITEMS: Array<{ sound: SoundboardKey; emoji: string; labelKey: string }> = [
+  { sound: 'airhorn', emoji: '🎺', labelKey: 'sb_airhorn' },
+  { sound: 'rimshot', emoji: '🥁', labelKey: 'sb_rimshot' },
+  { sound: 'applause', emoji: '👏', labelKey: 'sb_applause' },
+  { sound: 'dramatic', emoji: '😱', labelKey: 'sb_dramatic' },
+];
 const QUICK_TAUNTS = [
   'taunt_sorry',
   'taunt_no_plus4',
@@ -21,6 +28,7 @@ interface ChatAndEmotesProps {
   onSendChat: (text: string) => Promise<void>;
   onSendEmote?: (emoji: string) => Promise<void>;
   onSendTaunt?: (phraseKey: string) => Promise<void>;
+  onSendSoundboard?: (sound: SoundboardKey) => Promise<void>;
   inlineLobby?: boolean;
 }
 
@@ -30,6 +38,7 @@ export function ChatAndEmotes({
   onSendChat,
   onSendEmote,
   onSendTaunt,
+  onSendSoundboard,
   inlineLobby = false,
 }: ChatAndEmotesProps) {
   const { t } = useI18n();
@@ -99,10 +108,16 @@ export function ChatAndEmotes({
             <div className="py-8 text-center text-xs text-slate-400">{t('noMessages')}</div>
           ) : (
             chat.map((msg) => (
-              <div key={msg.id} className="rounded-xl bg-white/5 px-2.5 py-1.5">
-                <span className="mr-1.5">{msg.senderAvatar}</span>
-                <span className="font-bold text-[#ffbe3d]">{msg.senderName}: </span>
-                <span className="break-words text-white">{msg.text}</span>
+              <div key={msg.id} className="flex items-start gap-2 rounded-xl bg-white/5 px-2.5 py-1.5">
+                <AvatarPortrait
+                  avatar={msg.senderAvatar}
+                  size="xs"
+                  className="mt-0.5 h-5 w-5 shrink-0 rounded-md border"
+                />
+                <div className="min-w-0">
+                  <span className="font-bold text-[#ffbe3d]">{msg.senderName}: </span>
+                  <span className="break-words text-white">{msg.text}</span>
+                </div>
               </div>
             ))
           )
@@ -193,6 +208,30 @@ export function ChatAndEmotes({
                         className="truncate rounded-xl border border-white/10 bg-white/5 px-2 py-1.5 text-left text-[11px] font-bold text-white transition-colors hover:border-[#ffbe3d] hover:bg-[#ffbe3d]/15"
                       >
                         {t(phraseKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {onSendSoundboard && (
+                <div className="mt-2 border-t border-white/15 pt-2">
+                  <div className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {t('soundboardLabel')}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {SOUNDBOARD_ITEMS.map((sb) => (
+                      <button
+                        key={sb.sound}
+                        type="button"
+                        onClick={() => {
+                          void onSendSoundboard(sb.sound);
+                          setOpenEmotes(false);
+                        }}
+                        className="flex items-center gap-1.5 truncate rounded-xl border border-[#28d4f0]/25 bg-[#28d4f0]/10 px-2 py-1.5 text-left text-[11px] font-bold text-white transition-colors hover:border-[#28d4f0] hover:bg-[#28d4f0]/25"
+                      >
+                        <span>{sb.emoji}</span>
+                        <span className="truncate">{t(sb.labelKey)}</span>
                       </button>
                     ))}
                   </div>

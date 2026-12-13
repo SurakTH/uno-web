@@ -1,6 +1,8 @@
-import { Award, Crown, RotateCcw, Trophy } from 'lucide-react';
+import { useState } from 'react';
+import { Award, Crown, Download, RotateCcw, Trophy } from 'lucide-react';
 import type { AchievementId, MatchAward, SanitizedPlayerSeat, TargetScore } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { downloadVictoryCard, generateVictoryCardBlob } from '../lib/victoryCard.ts';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 
@@ -55,7 +57,27 @@ export function WinnerModal({
   onLeave,
 }: WinnerModalProps) {
   const { t } = useI18n();
+  const [exporting, setExporting] = useState(false);
   if (!open || !winner) return null;
+
+  const handleExportCard = async () => {
+    setExporting(true);
+    try {
+      const blob = await generateVictoryCardBlob({
+        winnerName: winner.displayName,
+        winnerAvatar: winner.avatar,
+        modeLabel: gameMode === 'team2v2' ? '2v2 TEAM' : 'FREE FOR ALL',
+        points: lastRoundPoints,
+        players,
+        awards: matchAwards,
+        awardLabelFn: (id) => t(id),
+        titleLabel: t('winnerTitle'),
+      });
+      downloadVictoryCard(blob, `uno-victory-${winner.displayName}.png`);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const isMatchOver = targetScore === 0 || Boolean(matchWinnerId || matchWinnerTeam);
   const sorted = [...players].sort((a, b) =>
@@ -212,6 +234,16 @@ export function WinnerModal({
         )}
 
         <div className="mt-6 space-y-2.5">
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => void handleExportCard()}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#28d4f0]/60 bg-[#28d4f0]/15 py-2.5 text-sm font-bold text-[#28d4f0] transition-colors hover:bg-[#28d4f0]/25 disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            <span>{t('saveVictoryCardBtn')}</span>
+          </button>
+
           {isHost ? (
             <>
               <button

@@ -1,0 +1,78 @@
+# REST API & Socket.IO Reference
+
+## 1. REST Endpoints (`/api/*`)
+
+All authenticated routes accept `Authorization: Bearer <token>`.
+
+| Method | Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/health` | Public | Returns `{ status: "ok", redis: "ok" }` or `503` |
+| `GET` | `/api/rooms` | Public | Lists active public rooms (`PublicRoomSummary[]`) |
+| `GET` | `/api/leaderboard` | Public | Top 10 registered players by wins |
+| `POST` | `/api/auth/guest` | Public | Creates a 24h guest session `{ token, user, activeRoomCode }` |
+| `POST` | `/api/auth/register` | Public | Registers a member account (30d session); accepts optional `avatar` and `cardBack` |
+| `POST` | `/api/auth/login` | Public | Authenticates member and returns `activeRoomCode` if currently seated |
+| `GET` | `/api/auth/me` | Bearer | Returns current `user` (with `stats` + `achievements`) and `activeRoomCode` |
+| `PATCH` | `/api/auth/profile` | Bearer | Updates `displayName`, `avatar`, and `cardBack`; syncs live to active room |
+| `GET` | `/api/auth/history` | Bearer | Returns last 10 `MatchHistoryEntry` records for member accounts |
+| `POST` | `/api/auth/logout` | Bearer | Invalidates current Bearer session |
+
+### Custom Avatar Upload Constraints
+* **Allowed for**: Registered member accounts only (`!user.isGuest`). Guests receive `403 ACCOUNT_REQUIRED_FOR_AVATAR`.
+* **Formats**: `data:image/webp;base64,...`, `data:image/jpeg;base64,...`, `data:image/png;base64,...` (`image/svg+xml` is rejected with `400 AVATAR_INVALID`).
+* **Size limit**: `<= 140,000` characters (~100 KB binary; client auto-crops to `192×192` WebP/JPEG).
+
+---
+
+## 2. Socket.IO Events
+
+Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok: boolean, error?: string, data?: T }`.
+
+### Client → Server
+| Event | Payload | Who | Description |
+| :--- | :--- | :--- | :--- |
+| `room:create` | `{ rules?, isPublic?, name? }` | Any | Create a new room |
+| `room:quick_play` | — | Any | Create 4-player match vs 3 bots & start immediately |
+| `room:join` | `{ code }` | Any | Join lobby, reconnect seat, or join as spectator |
+| `room:leave` | — | Any | Leave current room |
+| `room:update_rules` | `{ rules }` | Host (Lobby) | Update partial `HouseRules` |
+| `room:update_visibility` | `{ isPublic }` | Host (Lobby) | Toggle public lobby listing |
+| `room:update_name` | `{ name }` | Host (Lobby) | Rename room |
+| `room:shuffle_seats` | — | Host (Lobby) | Randomize seat order |
+| `room:transfer_host` | `{ targetPlayerId }` | Host (Lobby) | Transfer host crown to another human |
+| `room:add_bot` | `{ difficulty }` | Host (Lobby) | Add AI bot (`easy \| medium \| hard`) |
+| `room:update_bot_difficulty` | `{ targetPlayerId, difficulty }` | Host (Lobby) | Change bot difficulty |
+| `room:remove_player` | `{ targetPlayerId }` | Host (Lobby) | Kick player/bot from lobby |
+| `room:start` | — | Host (Lobby) | Deal cards and start match |
+| `room:rematch` | — | Host (Finished) | Start next round or new match |
+| `room:return_lobby` | — | Host (Finished) | Return everyone to lobby |
+| `room:toggle_pause` | — | Host (Playing) | Pause/Resume timers & bots |
+| `room:end_game` | — | Host (Playing) | Cancel round without scoring & return to lobby |
+| `room:close` | — | Host (Any) | Delete room permanently and disconnect all members |
+| `room:kick_midgame` | `{ targetPlayerId }` | Host (Playing) | Kick human mid-game; bot takes over seat |
+| `spectator:queue_next` | `{ wantsToJoin }` | Spectator | Queue for next round |
+| `game:play_card` | `{ cardId, chosenColor? }` | Active Player | Play a single card |
+| `game:play_cards` | `{ cardIds, chosenColor? }` | Active Player | Play Smart Combo number cards |
+| `game:jump_in` | `{ cardId }` | Out-of-turn | Jump-In with exact color+value match |
+| `game:toggle_autoplay` | `{ enabled }` | Seated Player | Toggle bot autopilot (if `allowAutoPlay` is ON) |
+| `game:draw_card` | — | Active Player | Draw card(s) or accept penalty stack |
+| `game:pass_turn` | — | Active Player | Pass after drawing non-chosen playable card |
+| `game:choose_color` | `{ color }` | Active Player | Resolve Wild color prompt |
+| `game:choose_swap` | `{ targetPlayerId }` | Active Player | Resolve `7` swap target |
+| `game:wild4_response` | `{ action }` | Victim | `'accept'` or `'challenge'` Wild +4 |
+| `game:call_uno` | — | Player | Call UNO (2 cards on turn, or 1 card) |
+| `game:catch_uno` | `{ targetPlayerId }` | Any Player | Catch vulnerable player (+2 penalty) |
+| `chat:send` | `{ text }` | Any in Room | Send chat message (800ms cooldown) |
+| `emote:send` | `{ emoji }` | Any in Room | Send floating emoji (1200ms cooldown) |
+| `taunt:send` | `{ phraseKey }` | Any in Room | Send comic speech bubble taunt (1500ms cooldown) |
+| `soundboard:send` | `{ sound }` | Any in Room | Trigger party SFX (`airhorn \| rimshot \| applause \| dramatic`, 3000ms cooldown) |
+
+### Server → Client
+* `room:state` (`SanitizedRoomState`)
+* `room:closed` (`{ reason: 'HOST_CLOSED' | 'KICKED' }`)
+* `chat:message` (`ChatMessage`)
+* `emote:burst` (`EmoteBurst`)
+* `taunt:burst` (`TauntBurst`)
+* `soundboard:burst` (`SoundboardBurst`)
+* `game:sfx` (`{ sound: string }`)
+* `session:taken_over` (`{ message: string }`)

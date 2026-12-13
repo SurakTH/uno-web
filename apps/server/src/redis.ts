@@ -4,6 +4,7 @@ import type {
   AuthUser,
   CardBackSkin,
   LeaderboardEntry,
+  MatchHistoryEntry,
   RoomState,
   UserStats,
 } from '@uno/shared';
@@ -24,6 +25,7 @@ const KEYS = {
   userByName: (username: string) => `uno:user:name:${username.toLowerCase()}`,
   userProfile: (userId: string) => `uno:user:profile:${userId}`,
   userStats: (userId: string) => `uno:user:stats:${userId}`,
+  userHistory: (userId: string) => `uno:user:history:${userId}`,
   leaderboardWins: 'uno:leaderboard:wins',
   session: (token: string) => `uno:session:${token}`,
   activeRoom: (userId: string) => `uno:user:activeRoom:${userId}`,
@@ -215,4 +217,23 @@ export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
     });
   }
   return entries;
+}
+
+export async function appendMatchHistory(userId: string, entry: MatchHistoryEntry): Promise<void> {
+  const key = KEYS.userHistory(userId);
+  await redis.lpush(key, JSON.stringify(entry));
+  await redis.ltrim(key, 0, 9);
+}
+
+export async function loadMatchHistory(userId: string): Promise<MatchHistoryEntry[]> {
+  const rows = await redis.lrange(KEYS.userHistory(userId), 0, 9);
+  const out: MatchHistoryEntry[] = [];
+  for (const r of rows) {
+    try {
+      out.push(JSON.parse(r) as MatchHistoryEntry);
+    } catch {
+      // Ignore malformed rows
+    }
+  }
+  return out;
 }

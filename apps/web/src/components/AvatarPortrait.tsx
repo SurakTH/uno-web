@@ -1,3 +1,5 @@
+import { isCustomAvatar } from '../lib/avatarImage.ts';
+
 interface AvatarPortraitProps {
   avatar: string;
   size?: 'xs' | 'sm' | 'md' | 'lg';
@@ -131,7 +133,11 @@ export function AvatarPortrait({ avatar, size = 'md', className = '' }: AvatarPo
     <div
       className={`relative shrink-0 overflow-hidden border-2 border-white bg-slate-900 shadow-lg ${SIZE_MAP[size]} ${className}`}
     >
-      {renderPortraitSvg(avatar)}
+      {isCustomAvatar(avatar) ? (
+        <img src={avatar} alt="" className="h-full w-full object-cover" />
+      ) : (
+        renderPortraitSvg(avatar)
+      )}
     </div>
   );
 }

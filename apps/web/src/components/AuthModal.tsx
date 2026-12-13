@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Camera, Lock, Trash2, X } from 'lucide-react';
 import type { AuthUser, CardBackSkin } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { compressAvatarFile, isCustomAvatar } from '../lib/avatarImage.ts';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
@@ -53,6 +54,20 @@ export function AuthModal({
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await compressAvatarFile(file);
+      setAvatar(dataUrl);
+    } catch (err) {
+      setError(mapError((err as Error).message));
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -69,6 +84,8 @@ export function AuthModal({
     if (msg === 'PASSWORD_INVALID') return t('errPasswordInvalid');
     if (msg === 'USERNAME_TAKEN') return t('errUsernameTaken');
     if (msg === 'INVALID_CREDENTIALS') return t('errInvalidCreds');
+    if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') return t('errAccountForAvatar');
+    if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
     return msg;
   };
 
@@ -255,9 +272,54 @@ export function AuthModal({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-slate-300">
-                {t('avatarLabel')}
-              </label>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-sm font-semibold text-slate-300">
+                  {t('avatarLabel')}
+                </label>
+                {user && !user.isGuest ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handlePhotoSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex items-center gap-1 rounded-lg border border-[#28d4f0]/60 bg-[#28d4f0]/15 px-2.5 py-1 text-[11px] font-bold text-[#28d4f0]"
+                    >
+                      <Camera className="h-3 w-3" />
+                      <span>{t('uploadPhotoBtn')}</span>
+                    </button>
+                    {isCustomAvatar(avatar) && (
+                      <button
+                        type="button"
+                        onClick={() => setAvatar('🦊')}
+                        className="flex items-center gap-1 rounded-lg border border-red-400/40 bg-red-500/15 px-2 py-1 text-[11px] font-bold text-red-200"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setTab('login')}
+                    className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-bold text-[#ffbe3d]"
+                  >
+                    <Lock className="h-3 w-3" />
+                    <span>{t('loginToUploadPhoto')}</span>
+                  </button>
+                )}
+              </div>
+              {isCustomAvatar(avatar) && (
+                <div className="mb-2 flex items-center gap-2 rounded-xl border border-[#ffbe3d]/50 bg-[#ffbe3d]/10 p-2">
+                  <AvatarPortrait avatar={avatar} size="xs" />
+                  <span className="text-xs font-bold text-[#ffbe3d]">{t('customPhotoActive')}</span>
+                </div>
+              )}
               <div className="grid grid-cols-4 gap-2.5">
                 {AVATARS.map((av) => (
                   <button

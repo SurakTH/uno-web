@@ -70,10 +70,16 @@ function pipLabel(value: Card['value']): string {
       return '⇄';
     case 'draw2':
       return '+2';
+    case 'discard_all':
+      return 'ALL';
     case 'wild':
       return 'W';
     case 'wild4':
       return '+4';
+    case 'wild6':
+      return '+6';
+    case 'wild10':
+      return '+10';
     default:
       return value;
   }
@@ -100,6 +106,29 @@ function CenterArt({ value }: { value: Card['value'] }) {
         <div className="absolute top-0 left-3 h-6 w-4 -rotate-3 rounded border border-white bg-[#2fb327] shadow sm:h-7 sm:w-5" />
         <div className="absolute top-2 left-4.5 h-6 w-4 rotate-6 rounded border border-white bg-[#e52521] shadow sm:h-7 sm:w-5" />
         <div className="absolute top-3.5 left-2 h-6 w-4 rotate-12 rounded border border-white bg-[#f7b900] shadow sm:h-7 sm:w-5" />
+      </div>
+    );
+  }
+
+  if (value === 'wild6' || value === 'wild10') {
+    return (
+      <span className="uno-card-text font-display text-xl font-black leading-none text-[#ffbe3d] sm:text-2xl">
+        {value === 'wild6' ? '+6' : '+10'}
+      </span>
+    );
+  }
+
+  if (value === 'discard_all') {
+    return (
+      <div className="flex flex-col items-center">
+        <div className="relative h-7 w-7 sm:h-8 sm:w-8">
+          <div className="absolute top-2 left-0 h-5 w-4 -rotate-12 rounded border-2 border-[#0b0d12] bg-white shadow" />
+          <div className="absolute top-1 left-1.5 h-5 w-4 rounded border-2 border-[#0b0d12] bg-white shadow" />
+          <div className="absolute top-0 left-3 h-5 w-4 rotate-12 rounded border-2 border-[#0b0d12] bg-white shadow" />
+        </div>
+        <span className="uno-card-pip font-display text-[9px] font-black tracking-tight text-white">
+          ALL
+        </span>
       </div>
     );
   }

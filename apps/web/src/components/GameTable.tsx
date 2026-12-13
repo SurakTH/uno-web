@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Check, Eye, HelpCircle, Link2, Lock, LogOut, Pause, Play, Zap } from 'lucide-react';
-import type { Card, CardColor, EmoteBurst, SanitizedRoomState, TauntBurst } from '@uno/shared';
+import { Bot, Check, Crown, Eye, Flag, HelpCircle, Link2, Lock, LogOut, Pause, Play, UserX, Volume2, X, XOctagon, Zap } from 'lucide-react';
+import type { Card, CardColor, EmoteBurst, SanitizedRoomState, SoundboardBurst, SoundboardKey, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { soundEngine } from '../lib/sound.ts';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
@@ -19,9 +19,13 @@ interface GameTableProps {
   room: SanitizedRoomState;
   emotes: EmoteBurst[];
   taunts: TauntBurst[];
+  soundboard: SoundboardBurst | null;
   muted: boolean;
   onToggleMute: () => void;
   onTogglePause: () => Promise<void>;
+  onEndGame: () => Promise<void>;
+  onCloseRoom: () => Promise<void>;
+  onKickMidGame: (targetId: string) => Promise<void>;
   onPlayCard: (cardId: string, chosenColor?: CardColor) => Promise<void>;
   onPlayCards: (cardIds: string[], chosenColor?: CardColor) => Promise<void>;
   onJumpIn: (cardId: string) => Promise<void>;
@@ -40,6 +44,7 @@ interface GameTableProps {
   onSendChat: (text: string) => Promise<void>;
   onSendEmote: (emoji: string) => Promise<void>;
   onSendTaunt: (phraseKey: string) => Promise<void>;
+  onSendSoundboard: (sound: SoundboardKey) => Promise<void>;
 }
 
 const COLOR_DOT: Record<CardColor, string> = {
@@ -53,9 +58,13 @@ export function GameTable({
   room,
   emotes,
   taunts,
+  soundboard,
   muted,
   onToggleMute,
   onTogglePause,
+  onEndGame,
+  onCloseRoom,
+  onKickMidGame,
   onPlayCard,
   onPlayCards,
   onJumpIn,
@@ -74,11 +83,14 @@ export function GameTable({
   onSendChat,
   onSendEmote,
   onSendTaunt,
+  onSendSoundboard,
 }: GameTableProps) {
   const { lang, setLang, t } = useI18n();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [showTurnFlash, setShowTurnFlash] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [hostMenuOpen, setHostMenuOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'end' | 'close' | null>(null);
   const [showPartnerPeek, setShowPartnerPeek] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [lastPlayOrigin, setLastPlayOrigin] = useState<SeatDirection>('top');
@@ -417,22 +429,35 @@ export function GameTable({
             onSendChat={onSendChat}
             onSendEmote={onSendEmote}
             onSendTaunt={onSendTaunt}
+            onSendSoundboard={onSendSoundboard}
           />
 
           {me?.isHost && game.phase !== 'finished' && (
-            <button
-              type="button"
-              onClick={() => void onTogglePause()}
-              title={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
-              aria-label={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
-              className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
-                game.paused
-                  ? 'border-[#ffbe3d] bg-[#ffbe3d] text-[#0b0d12]'
-                  : 'border-white/30 bg-[#10131e]/80 text-white hover:border-[#ffbe3d]'
-              }`}
-            >
-              {game.paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4" />}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void onTogglePause()}
+                title={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
+                aria-label={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
+                  game.paused
+                    ? 'border-[#ffbe3d] bg-[#ffbe3d] text-[#0b0d12]'
+                    : 'border-white/30 bg-[#10131e]/80 text-white hover:border-[#ffbe3d]'
+                }`}
+              >
+                {game.paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setHostMenuOpen(true)}
+                title={t('hostMenuTitle')}
+                aria-label={t('hostMenuTitle')}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ffbe3d]/60 bg-[#10131e]/80 text-[#ffbe3d] shadow-lg backdrop-blur-md hover:bg-[#ffbe3d]/20"
+              >
+                <Crown className="h-4 w-4" />
+              </button>
+            </>
           )}
 
           <button
@@ -501,6 +526,25 @@ export function GameTable({
           <div className="rounded-full border-2 border-white bg-gradient-to-r from-[#ffbe3d] via-[#f97316] to-[#ffbe3d] px-6 py-1.5 font-display text-base font-black tracking-wider text-[#0b0d12] shadow-[0_0_30px_rgba(255,190,61,0.8)] sm:text-xl">
             ⚡ {t('yourTurn')}
           </div>
+        </div>
+      )}
+
+      {/* Soundboard Active Banner */}
+      {soundboard && (
+        <div className="animate-burst-pop pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
+          <div className="flex items-center gap-2 rounded-full border-2 border-white bg-[#10131e]/95 px-4 py-1.5 font-display text-xs font-black text-[#28d4f0] shadow-xl sm:text-sm">
+            <Volume2 className="h-4 w-4 text-[#ffbe3d]" />
+            <span>
+              {soundboard.senderName}: {t(`sb_${soundboard.sound}`)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Self Eliminated Banner (No Mercy 25+ KO) */}
+      {me?.eliminated && game.phase !== 'finished' && (
+        <div className="relative z-30 mx-auto mt-1 rounded-2xl border-2 border-red-400 bg-red-950/90 px-4 py-1.5 text-center text-xs font-black text-red-100 shadow-xl">
+          💀 {t('youEliminatedBanner')}
         </div>
       )}
 
@@ -669,19 +713,154 @@ export function GameTable({
             <h3 className="font-display text-2xl font-black text-white">{t('pausedTitle')}</h3>
             <p className="mt-1 text-sm text-slate-300">{t('pausedDesc')}</p>
             {me?.isHost ? (
-              <button
-                type="button"
-                onClick={() => void onTogglePause()}
-                className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.02]"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                <span>{t('resumeGameBtn')}</span>
-              </button>
+              <div className="mt-5 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => void onTogglePause()}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.02]"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>{t('resumeGameBtn')}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAction('end')}
+                    className="rounded-xl border border-amber-400/50 bg-amber-500/15 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    {t('endGameBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAction('close')}
+                    className="rounded-xl border border-red-400/50 bg-red-500/15 py-2 text-xs font-bold text-red-200 hover:bg-red-500/25"
+                  >
+                    {t('closeRoomBtn')}
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="mt-4 rounded-xl border border-white/15 bg-white/5 py-2 text-xs font-bold text-[#ffbe3d]">
                 {t('waitingHostResume')}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Host Controls Modal */}
+      {hostMenuOpen && me?.isHost && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl border-2 border-white/30 bg-[#10131e]/95 p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Crown className="h-5 w-5 text-[#ffbe3d]" />
+                <h3 className="font-display text-lg font-black text-white">{t('hostMenuTitle')}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHostMenuOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setHostMenuOpen(false);
+                  setConfirmAction('end');
+                }}
+                className="flex w-full items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-left text-sm font-bold text-amber-200 hover:bg-amber-500/20"
+              >
+                <Flag className="h-4 w-4 shrink-0" />
+                <div>
+                  <div>{t('endGameBtn')}</div>
+                  <div className="text-[11px] font-normal text-slate-300">{t('endGameDesc')}</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHostMenuOpen(false);
+                  setConfirmAction('close');
+                }}
+                className="flex w-full items-center gap-2.5 rounded-2xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-left text-sm font-bold text-red-200 hover:bg-red-500/20"
+              >
+                <XOctagon className="h-4 w-4 shrink-0" />
+                <div>
+                  <div>{t('closeRoomBtn')}</div>
+                  <div className="text-[11px] font-normal text-slate-300">{t('confirmCloseRoomDesc')}</div>
+                </div>
+              </button>
+
+              {opponents.some((o) => !o.isBot && !o.botControlled) && (
+                <div className="border-t border-white/15 pt-3">
+                  <div className="mb-2 text-xs font-bold text-slate-300">{t('kickMidGameTitle')}</div>
+                  <div className="space-y-1.5">
+                    {opponents
+                      .filter((o) => !o.isBot && !o.botControlled)
+                      .map((opp) => (
+                        <div
+                          key={opp.id}
+                          className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2"
+                        >
+                          <span className="truncate text-xs font-bold text-white">{opp.displayName}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHostMenuOpen(false);
+                              void onKickMidGame(opp.id);
+                            }}
+                            className="flex items-center gap-1 rounded-lg bg-red-600/80 px-2.5 py-1 text-[11px] font-black text-white hover:bg-red-500"
+                          >
+                            <UserX className="h-3 w-3" />
+                            <span>{t('kickBtn')}</span>
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm End Game / Close Room Modal */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl border-2 border-red-400/60 bg-[#10131e] p-6 text-center shadow-2xl">
+            <h3 className="font-display text-xl font-black text-white">
+              {confirmAction === 'end' ? t('confirmEndGameTitle') : t('confirmCloseRoomTitle')}
+            </h3>
+            <p className="mt-2 text-sm text-slate-300">
+              {confirmAction === 'end' ? t('confirmEndGameDesc') : t('confirmCloseRoomDesc')}
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="flex-1 rounded-xl border border-white/25 bg-white/10 py-2.5 text-sm font-bold text-white"
+              >
+                {t('cancelBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = confirmAction;
+                  setConfirmAction(null);
+                  if (act === 'end') void onEndGame();
+                  else void onCloseRoom();
+                }}
+                className="flex-1 rounded-xl bg-red-600 py-2.5 font-display text-sm font-black text-white hover:bg-red-500"
+              >
+                {confirmAction === 'end' ? t('endGameBtn') : t('closeRoomBtn')}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -423,4 +423,46 @@ describe('UNO engine rules', () => {
     expect(viewEnd.game?.matchAwards.some((a) => a.id === 'award_combo' && a.playerId === 'p1')).toBe(true);
     expect(viewEnd.game?.matchAwards.some((a) => a.id === 'award_villain' && a.playerId === 'p2')).toBe(true);
   });
+
+  it('supports startingHandSize and UNO No Mercy (discard_all, wild6/10 stack, 25-card elimination)', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, noMercyMode: true, startingHandSize: 5 };
+    const base = startNewGame(players, rules);
+    expect(base.players[0].hand).toHaveLength(5);
+    expect(base.game.drawPile.length + base.players.reduce((s, p) => s + p.hand.length, 0) + 1).toBe(120);
+
+    // discard_all drops all matching color cards in hand
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    base.players[0].hand = [
+      card('da', 'red', 'discard_all'),
+      card('r1', 'red', '1'),
+      card('r9', 'red', '9'),
+      card('b2', 'blue', '2'),
+    ];
+    const daRes = playCard(base.players, base.game, rules, 'p1', 'da');
+    expect(daRes.players[0].hand.map((c) => c.id)).toEqual(['b2']);
+    expect(daRes.players[0].calledUno).toBe(false);
+    expect(daRes.game.unoVulnerablePlayerId).toBe('p1');
+
+    // Escalating stack: draw2 -> wild6 -> wild10 -> Mercy Rule KO at 25+ cards
+    daRes.game.currentPlayerIndex = 1;
+    daRes.players[1].hand = [card('p2_d2', 'red', 'draw2'), card('p2_b1', 'blue', '1')];
+    daRes.players[2].hand = [card('p3_w6', 'wild', 'wild6'), card('p3_g1', 'green', '1')];
+    const d2Res = playCard(daRes.players, daRes.game, rules, 'p2', 'p2_d2');
+    expect(d2Res.game.pendingDraw).toBe(2);
+
+    const w6Playable = getPlayableCardIds(d2Res.players, d2Res.game, rules, 'p3');
+    expect(w6Playable).toEqual(['p3_w6']);
+    const w6Res = playCard(d2Res.players, d2Res.game, rules, 'p3', 'p3_w6', 'green');
+    expect(w6Res.game.pendingDraw).toBe(8);
+    expect(w6Res.game.currentPlayerIndex).toBe(0);
+
+    // Give p1 18 cards so drawing 8 reaches 26 >= 25 -> p1 eliminated!
+    w6Res.players[0].hand = Array.from({ length: 18 }, (_, i) => card(`filler_${i}`, 'yellow', '3'));
+    const koRes = drawCard(w6Res.players, w6Res.game, rules, 'p1');
+    expect(koRes.players[0].eliminated).toBe(true);
+    expect(koRes.players[0].hand).toHaveLength(0);
+    expect(koRes.game.currentPlayerIndex).toBe(1);
+  });
 });
