@@ -10,6 +10,7 @@ interface OpponentSeatProps {
   isSpectator: boolean;
   emotes: EmoteBurst[];
   taunts?: TauntBurst[];
+  cheerCount?: number;
   fanSide?: 'top' | 'left' | 'right';
   compact?: boolean;
   gameMode?: 'ffa' | 'team2v2';
@@ -23,6 +24,7 @@ export function OpponentSeat({
   isSpectator,
   emotes,
   taunts = [],
+  cheerCount = 0,
   fanSide = 'top',
   compact = false,
   gameMode = 'ffa',
@@ -86,6 +88,11 @@ export function OpponentSeat({
             )}
             {player.eliminated && (
               <span className="rounded bg-red-700 px-1 text-[9px] font-black text-white">KO 25+</span>
+            )}
+            {cheerCount > 0 && (
+              <span className="rounded bg-[#28d4f0]/25 px-1 text-[9px] font-black text-[#28d4f0] tabular-nums">
+                📣 {cheerCount}
+              </span>
             )}
             {isTurn && (player.isBot || player.botControlled) && (
               <span className="animate-pulse text-[10px] font-black text-[#ffbe3d]">•••</span>
@@ -247,6 +254,11 @@ export function OpponentSeat({
         {isTurn && (player.isBot || player.botControlled) && (
           <span className="animate-pulse rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-black text-[#ffbe3d]">
             •••
+          </span>
+        )}
+        {cheerCount > 0 && (
+          <span className="rounded-md border border-[#28d4f0]/50 bg-[#28d4f0]/20 px-1.5 py-0.5 text-[10px] font-black text-[#28d4f0] tabular-nums">
+            📣 {cheerCount}
           </span>
         )}
         {player.eliminated && (

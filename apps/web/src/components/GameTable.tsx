@@ -38,6 +38,7 @@ interface GameTableProps {
   onCallUno: () => Promise<void>;
   onCatchUno: (targetId: string) => Promise<void>;
   onToggleSpectatorQueue: (wants: boolean) => Promise<void>;
+  onCheerPlayer: (targetPlayerId: string | null) => Promise<void>;
   onRematch: () => Promise<void>;
   onReturnLobby: () => Promise<void>;
   onLeaveRoom: () => Promise<void>;
@@ -77,6 +78,7 @@ export function GameTable({
   onCallUno,
   onCatchUno,
   onToggleSpectatorQueue,
+  onCheerPlayer,
   onRematch,
   onReturnLobby,
   onLeaveRoom,
@@ -566,7 +568,10 @@ export function GameTable({
         <div className="relative z-20 px-3 pt-1">
           <SpectatorBanner
             wantsToJoinNext={Boolean(mySpectator?.wantsToJoinNext)}
+            players={room.players}
+            cheeredPlayerId={mySpectator?.cheeredPlayerId ?? null}
             onToggleQueue={(wants) => void onToggleSpectatorQueue(wants)}
+            onCheerPlayer={(targetId) => void onCheerPlayer(targetId)}
           />
         </div>
       )}
@@ -586,6 +591,7 @@ export function GameTable({
             isSpectator={room.isSpectator}
             emotes={emotes.filter((e) => e.senderId === opp.id)}
             taunts={taunts.filter((ta) => ta.senderId === opp.id)}
+            cheerCount={room.cheerCounts[opp.id] ?? 0}
             onCatchUno={(id) => void onCatchUno(id)}
           />
         ))}
@@ -605,6 +611,7 @@ export function GameTable({
             isSpectator={room.isSpectator}
             emotes={emotes.filter((e) => e.senderId === opp.id)}
             taunts={taunts.filter((ta) => ta.senderId === opp.id)}
+            cheerCount={room.cheerCounts[opp.id] ?? 0}
             fanSide="top"
             onCatchUno={(id) => void onCatchUno(id)}
           />
@@ -626,6 +633,7 @@ export function GameTable({
               isSpectator={room.isSpectator}
               emotes={emotes.filter((e) => e.senderId === opp.id)}
               taunts={taunts.filter((ta) => ta.senderId === opp.id)}
+              cheerCount={room.cheerCounts[opp.id] ?? 0}
               fanSide="left"
               onCatchUno={(id) => void onCatchUno(id)}
             />
@@ -669,6 +677,7 @@ export function GameTable({
               isSpectator={room.isSpectator}
               emotes={emotes.filter((e) => e.senderId === opp.id)}
               taunts={taunts.filter((ta) => ta.senderId === opp.id)}
+              cheerCount={room.cheerCounts[opp.id] ?? 0}
               fanSide="right"
               onCatchUno={(id) => void onCatchUno(id)}
             />
@@ -694,6 +703,7 @@ export function GameTable({
           turnSeq={game.turnSeq}
           emotes={emotes.filter((e) => e.senderId === room.myPlayerId)}
           taunts={taunts.filter((ta) => ta.senderId === room.myPlayerId)}
+          cheerCount={room.cheerCounts[room.myPlayerId] ?? 0}
           onPlayCard={handleCardClick}
           onPlayCards={(ids) => void onPlayCards(ids)}
           onJumpIn={(c) => void onJumpIn(c.id)}

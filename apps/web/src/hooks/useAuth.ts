@@ -1,17 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AuthUser, CardBackSkin } from '@uno/shared';
-import { authApi, getStoredToken, setStoredToken } from '../lib/api.ts';
+import type { AuthUser, CardBackSkin, ServerPublicConfig } from '@uno/shared';
+import { authApi, configApi, getStoredToken, setStoredToken } from '../lib/api.ts';
 import { disconnectSocket } from '../lib/socket.ts';
+
+const DEFAULT_CONFIG: ServerPublicConfig = {
+  allowAvatarUpload: true,
+  allowGuestPlay: true,
+  maxPublicRooms: 50,
+};
 
 export function useAuth() {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<AuthUser | null>(null);
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
+  const [serverConfig, setServerConfig] = useState<ServerPublicConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
 
   const bootstrap = useCallback(async () => {
     setLoading(true);
     try {
+      const cfg = await configApi.get().catch(() => DEFAULT_CONFIG);
+      setServerConfig(cfg);
+
       const existing = getStoredToken();
       if (existing) {
         try {
@@ -23,6 +33,12 @@ export function useAuth() {
         } catch {
           setStoredToken(null);
         }
+      }
+      if (!cfg.allowGuestPlay) {
+        setUser(null);
+        setToken(null);
+        setActiveRoomCode(null);
+        return;
       }
       const guest = await authApi.createGuest();
       if (guest.token) {
@@ -96,6 +112,12 @@ export function useAuth() {
     await authApi.logout().catch(() => undefined);
     disconnectSocket();
     setStoredToken(null);
+    if (!serverConfig.allowGuestPlay) {
+      setUser(null);
+      setToken(null);
+      setActiveRoomCode(null);
+      return;
+    }
     const guest = await authApi.createGuest();
     if (guest.token) {
       setStoredToken(guest.token);
@@ -103,13 +125,14 @@ export function useAuth() {
     }
     setUser(guest.user);
     setActiveRoomCode(null);
-  }, []);
+  }, [serverConfig.allowGuestPlay]);
 
   return {
     token,
     user,
     activeRoomCode,
     setActiveRoomCode,
+    serverConfig,
     loading,
     refreshMe,
     login,

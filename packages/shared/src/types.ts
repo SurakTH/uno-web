@@ -15,8 +15,14 @@ export interface Card {
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 export type BotSpeed = 'slow' | 'normal' | 'fast';
 export type GameMode = 'ffa' | 'team2v2';
-export type TargetScore = 0 | 200 | 500;
+export type TargetScore = number;
 export type CardBackSkin = 'classic' | 'gold' | 'cyber' | 'sakura' | 'galaxy';
+
+export interface ServerPublicConfig {
+  allowAvatarUpload: boolean;
+  allowGuestPlay: boolean;
+  maxPublicRooms: number;
+}
 
 export type DisruptionType =
   | 'ban_color'
@@ -101,12 +107,13 @@ export interface HouseRules {
   jumpIn: boolean;
   allowAutoPlay: boolean;
   botSpeed: BotSpeed;
-  turnTimerSeconds: 0 | 15 | 30 | 60;
+  botDelaySeconds?: number;
+  turnTimerSeconds: number;
   gameMode: GameMode;
   targetScore: TargetScore;
   chaosMode: boolean;
   noMercyMode: boolean;
-  startingHandSize: 5 | 7 | 10;
+  startingHandSize: number;
 }
 
 export type GamePhase =
@@ -130,6 +137,7 @@ export interface PlayerSeat {
   botControlled: boolean;
   hand: Card[];
   calledUno: boolean;
+  ready?: boolean;
   eliminated?: boolean;
   wins?: number;
   team?: 'A' | 'B';
@@ -141,6 +149,7 @@ export interface Spectator {
   displayName: string;
   avatar: string;
   wantsToJoinNext: boolean;
+  cheeredPlayerId?: string | null;
 }
 
 export interface ChatMessage {
@@ -195,6 +204,7 @@ export interface RoomState {
   code: string;
   name?: string;
   isPublic?: boolean;
+  passwordHash?: string | null;
   status: RoomStatus;
   rules: HouseRules;
   players: PlayerSeat[];
@@ -216,6 +226,7 @@ export interface PublicRoomSummary {
   code: string;
   name: string;
   status: RoomStatus;
+  hasPassword: boolean;
   hostName: string;
   hostAvatar: string;
   playerCount: number;
@@ -237,6 +248,7 @@ export interface SanitizedPlayerSeat {
   botControlled: boolean;
   cardCount: number;
   calledUno: boolean;
+  ready: boolean;
   eliminated: boolean;
   wins: number;
   team?: 'A' | 'B';
@@ -277,10 +289,12 @@ export interface SanitizedRoomState {
   code: string;
   name: string;
   isPublic: boolean;
+  hasPassword: boolean;
   status: RoomStatus;
   rules: HouseRules;
   players: SanitizedPlayerSeat[];
   spectators: Spectator[];
+  cheerCounts: Record<string, number>;
   game: SanitizedGameState | null;
   roundNumber: number;
   teamScores: { A: number; B: number };
@@ -346,14 +360,14 @@ export interface ActionResponse<T = void> {
 
 export interface ClientToServerEvents {
   'room:create': (
-    payload: { rules?: Partial<HouseRules>; isPublic?: boolean; name?: string },
+    payload: { rules?: Partial<HouseRules>; isPublic?: boolean; name?: string; password?: string },
     cb: (res: ActionResponse<{ code: string }>) => void,
   ) => void;
   'room:quick_play': (
     cb: (res: ActionResponse<{ code: string }>) => void,
   ) => void;
   'room:join': (
-    payload: { code: string },
+    payload: { code: string; password?: string },
     cb: (res: ActionResponse<{ code: string }>) => void,
   ) => void;
   'room:leave': (cb?: (res: ActionResponse) => void) => void;
@@ -386,7 +400,15 @@ export interface ClientToServerEvents {
     payload: { targetPlayerId: string; difficulty: BotDifficulty },
     cb?: (res: ActionResponse) => void,
   ) => void;
-  'room:start': (cb?: (res: ActionResponse) => void) => void;
+  'room:start': (
+    payloadOrCb?: { force?: boolean } | ((res: ActionResponse) => void),
+    cb?: (res: ActionResponse) => void,
+  ) => void;
+  'room:toggle_ready': (cb?: (res: ActionResponse) => void) => void;
+  'room:update_password': (
+    payload: { password: string },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
   'room:rematch': (cb?: (res: ActionResponse) => void) => void;
   'room:return_lobby': (cb?: (res: ActionResponse) => void) => void;
   'room:toggle_pause': (cb?: (res: ActionResponse) => void) => void;
@@ -398,6 +420,10 @@ export interface ClientToServerEvents {
   ) => void;
   'spectator:queue_next': (
     payload: { wantsToJoin: boolean },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
+  'spectator:cheer': (
+    payload: { targetPlayerId: string | null },
     cb?: (res: ActionResponse) => void,
   ) => void;
   'game:play_card': (

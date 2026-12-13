@@ -7,6 +7,7 @@ All authenticated routes accept `Authorization: Bearer <token>`.
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Returns `{ status: "ok", redis: "ok" }` or `503` |
+| `GET` | `/api/config` | Public | Returns `{ allowAvatarUpload, allowGuestPlay, maxPublicRooms }` from `.env` |
 | `GET` | `/api/rooms` | Public | Lists active public rooms (`PublicRoomSummary[]`) |
 | `GET` | `/api/leaderboard` | Public | Top 10 registered players by wins |
 | `POST` | `/api/auth/guest` | Public | Creates a 24h guest session `{ token, user, activeRoomCode }` |
@@ -31,19 +32,21 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 ### Client → Server
 | Event | Payload | Who | Description |
 | :--- | :--- | :--- | :--- |
-| `room:create` | `{ rules?, isPublic?, name? }` | Any | Create a new room |
+| `room:create` | `{ rules?, isPublic?, name?, password? }` | Any | Create a new room (optional 4–16 char password) |
 | `room:quick_play` | — | Any | Create 4-player match vs 3 bots & start immediately |
-| `room:join` | `{ code }` | Any | Join lobby, reconnect seat, or join as spectator |
+| `room:join` | `{ code, password? }` | Any | Join lobby, reconnect seat, or join as spectator |
 | `room:leave` | — | Any | Leave current room |
-| `room:update_rules` | `{ rules }` | Host (Lobby) | Update partial `HouseRules` |
+| `room:update_rules` | `{ rules }` | Host (Lobby) | Update partial `HouseRules` (clamped server-side) |
 | `room:update_visibility` | `{ isPublic }` | Host (Lobby) | Toggle public lobby listing |
+| `room:update_password` | `{ password }` | Host (Lobby) | Set 4–16 char room password or `""` to remove |
+| `room:toggle_ready` | — | Non-host (Lobby) | Toggle player Ready Check state |
 | `room:update_name` | `{ name }` | Host (Lobby) | Rename room |
 | `room:shuffle_seats` | — | Host (Lobby) | Randomize seat order |
 | `room:transfer_host` | `{ targetPlayerId }` | Host (Lobby) | Transfer host crown to another human |
 | `room:add_bot` | `{ difficulty }` | Host (Lobby) | Add AI bot (`easy \| medium \| hard`) |
 | `room:update_bot_difficulty` | `{ targetPlayerId, difficulty }` | Host (Lobby) | Change bot difficulty |
 | `room:remove_player` | `{ targetPlayerId }` | Host (Lobby) | Kick player/bot from lobby |
-| `room:start` | — | Host (Lobby) | Deal cards and start match |
+| `room:start` | `{ force? }` | Host (Lobby) | Start match (or force-start with `{ force: true }` when unready) |
 | `room:rematch` | — | Host (Finished) | Start next round or new match |
 | `room:return_lobby` | — | Host (Finished) | Return everyone to lobby |
 | `room:toggle_pause` | — | Host (Playing) | Pause/Resume timers & bots |
@@ -51,6 +54,7 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | `room:close` | — | Host (Any) | Delete room permanently and disconnect all members |
 | `room:kick_midgame` | `{ targetPlayerId }` | Host (Playing) | Kick human mid-game; bot takes over seat |
 | `spectator:queue_next` | `{ wantsToJoin }` | Spectator | Queue for next round |
+| `spectator:cheer` | `{ targetPlayerId }` | Spectator | Cheer a player live (`cheerCounts`) |
 | `game:play_card` | `{ cardId, chosenColor? }` | Active Player | Play a single card |
 | `game:play_cards` | `{ cardIds, chosenColor? }` | Active Player | Play Smart Combo number cards |
 | `game:jump_in` | `{ cardId }` | Out-of-turn | Jump-In with exact color+value match |

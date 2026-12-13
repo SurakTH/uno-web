@@ -21,6 +21,7 @@ interface PlayerHandProps {
   turnSeq: number;
   emotes: EmoteBurst[];
   taunts?: TauntBurst[];
+  cheerCount?: number;
   onPlayCard: (card: Card) => void;
   onPlayCards: (cardIds: string[]) => void;
   onJumpIn: (card: Card) => void;
@@ -75,6 +76,7 @@ export function PlayerHand({
   turnSeq,
   emotes,
   taunts = [],
+  cheerCount = 0,
   onPlayCard,
   onPlayCards,
   onJumpIn,
@@ -290,6 +292,11 @@ export function PlayerHand({
             <span className="rounded bg-white px-1.5 py-0.5 font-display text-xs font-black text-[#0b0d12] tabular-nums">
               {hand.length}
             </span>
+            {cheerCount > 0 && (
+              <span className="rounded bg-[#28d4f0]/25 px-1 text-[10px] font-black text-[#28d4f0] tabular-nums">
+                📣 {cheerCount}
+              </span>
+            )}
           </div>
         ) : (
           <div className="sm:hidden" />

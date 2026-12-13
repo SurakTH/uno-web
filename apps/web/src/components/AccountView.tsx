@@ -25,6 +25,7 @@ const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string }> = [
 
 interface AccountViewProps {
   user: AuthUser | null;
+  allowAvatarUpload?: boolean;
   onUpdateProfile: (payload: {
     displayName?: string;
     avatar?: string;
@@ -43,6 +44,7 @@ interface AccountViewProps {
 
 export function AccountView({
   user,
+  allowAvatarUpload = true,
   onUpdateProfile,
   onLogin,
   onRegister,
@@ -104,6 +106,7 @@ export function AccountView({
     if (msg === 'USERNAME_TAKEN') return t('errUsernameTaken');
     if (msg === 'INVALID_CREDENTIALS') return t('errInvalidCreds');
     if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') return t('errAccountForAvatar');
+    if (msg === 'AVATAR_UPLOAD_DISABLED') return t('avatarUploadDisabledNotice');
     if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
     return msg;
   };
@@ -333,22 +336,31 @@ export function AccountView({
                 </label>
 
                 {user && !user.isGuest ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handlePhotoSelect}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex items-center gap-1.5 rounded-xl border border-[#28d4f0]/60 bg-[#28d4f0]/15 px-3 py-1 text-xs font-bold text-[#28d4f0] hover:bg-[#28d4f0]/25"
-                    >
-                      <Camera className="h-3.5 w-3.5" />
-                      <span>{t('uploadPhotoBtn')}</span>
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {allowAvatarUpload ? (
+                      <>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handlePhotoSelect}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="flex items-center gap-1.5 rounded-xl border border-[#28d4f0]/60 bg-[#28d4f0]/15 px-3 py-1 text-xs font-bold text-[#28d4f0] hover:bg-[#28d4f0]/25"
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>{t('uploadPhotoBtn')}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <span className="flex items-center gap-1 rounded-xl border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+                        <Lock className="h-3 w-3" />
+                        <span>{t('avatarUploadDisabledNotice')}</span>
+                      </span>
+                    )}
                     {isCustomAvatar(avatar) && (
                       <button
                         type="button"

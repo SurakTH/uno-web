@@ -15,7 +15,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import type { AuthUser, CardBackSkin, LeaderboardEntry, PublicRoomSummary } from '@uno/shared';
+import type { AuthUser, CardBackSkin, LeaderboardEntry, PublicRoomSummary, ServerPublicConfig } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { roomsApi } from '../lib/api.ts';
 import { AccountView } from './AccountView.tsx';
@@ -27,14 +27,15 @@ export type HomeTab = 'play' | 'rooms' | 'leaderboard' | 'account';
 
 interface HomeViewProps {
   user: AuthUser | null;
+  serverConfig: ServerPublicConfig;
   activeRoomCode: string | null;
   resumingRoom?: boolean;
   connected: boolean;
   activeTab: HomeTab;
   onChangeTab: (tab: HomeTab) => void;
-  onCreateRoom: (isPublic: boolean, name?: string) => Promise<void>;
+  onCreateRoom: (isPublic: boolean, name?: string, password?: string) => Promise<void>;
   onQuickPlay: () => Promise<void>;
-  onJoinRoom: (code: string) => Promise<void>;
+  onJoinRoom: (code: string, password?: string) => Promise<void>;
   onUpdateProfile: (payload: {
     displayName?: string;
     avatar?: string;
@@ -53,6 +54,7 @@ interface HomeViewProps {
 
 export function HomeView({
   user,
+  serverConfig,
   activeRoomCode,
   resumingRoom = false,
   connected,
@@ -69,6 +71,9 @@ export function HomeView({
   const { t } = useI18n();
   const [joinCode, setJoinCode] = useState('');
   const [roomName, setRoomName] = useState('');
+  const [roomPassword, setRoomPassword] = useState('');
+  const [passwordModal, setPasswordModal] = useState<{ code: string; wrong?: boolean } | null>(null);
+  const [passwordInput, setPasswordInput] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   const [roomFilter, setRoomFilter] = useState<'all' | 'lobby' | 'playing'>('all');
   const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
@@ -105,7 +110,11 @@ export function HomeView({
     setError(null);
     setBusy(true);
     try {
-      await onCreateRoom(isPublic, roomName.trim() || undefined);
+      await onCreateRoom(
+        isPublic,
+        roomName.trim() || undefined,
+        roomPassword.trim() || undefined,
+      );
     } catch (err) {
       setError(t((err as Error).message));
     } finally {
@@ -125,19 +134,35 @@ export function HomeView({
     }
   };
 
+  const attemptJoin = async (code: string, pw?: string, hasPw?: boolean) => {
+    if (hasPw && !pw) {
+      setPasswordInput('');
+      setPasswordModal({ code });
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await onJoinRoom(code, pw);
+      setPasswordModal(null);
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (msg === 'PASSWORD_REQUIRED' || msg === 'WRONG_PASSWORD') {
+        setPasswordInput('');
+        setPasswordModal({ code, wrong: msg === 'WRONG_PASSWORD' });
+      } else {
+        setError(t(msg));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = joinCode.trim().toUpperCase();
     if (!cleaned) return;
-    setError(null);
-    setBusy(true);
-    try {
-      await onJoinRoom(cleaned);
-    } catch (err) {
-      setError(t((err as Error).message));
-    } finally {
-      setBusy(false);
-    }
+    await attemptJoin(cleaned);
   };
 
   const filteredRooms = publicRooms.filter((r) =>
@@ -286,6 +311,15 @@ export function HomeView({
                     onChange={(e) => setRoomName(e.target.value)}
                     placeholder={t('roomNamePlaceholder')}
                     className="w-full rounded-2xl border border-white/20 bg-black/45 px-4 py-2.5 text-sm font-semibold text-white placeholder:text-slate-400 outline-none focus:border-[#ffbe3d]"
+                  />
+
+                  <input
+                    type="password"
+                    maxLength={16}
+                    value={roomPassword}
+                    onChange={(e) => setRoomPassword(e.target.value)}
+                    placeholder={t('roomPasswordPlaceholder')}
+                    className="mt-2.5 w-full rounded-2xl border border-white/20 bg-black/45 px-4 py-2 text-sm font-semibold text-white placeholder:text-slate-400 outline-none focus:border-[#ffbe3d]"
                   />
 
                   <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
@@ -439,6 +473,9 @@ export function HomeView({
                             <span className="truncate font-display text-sm font-black text-white">
                               {r.name}
                             </span>
+                            {r.hasPassword && (
+                              <Lock className="h-3.5 w-3.5 shrink-0 text-[#ffbe3d]" />
+                            )}
                             <span className="tabular-nums text-xs font-bold text-[#ffbe3d]">
                               #{r.code}
                             </span>
@@ -477,7 +514,7 @@ export function HomeView({
                       <button
                         type="button"
                         disabled={!connected || busy}
-                        onClick={() => void onJoinRoom(r.code)}
+                        onClick={() => void attemptJoin(r.code, undefined, r.hasPassword)}
                         className={`flex shrink-0 items-center gap-1 rounded-xl border border-white/80 px-3.5 py-2 font-display text-xs font-black shadow transition-transform hover:scale-105 disabled:opacity-40 ${
                           isLobby
                             ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
@@ -577,6 +614,7 @@ export function HomeView({
         {activeTab === 'account' && (
           <AccountView
             user={user}
+            allowAvatarUpload={serverConfig.allowAvatarUpload}
             onUpdateProfile={onUpdateProfile}
             onLogin={onLogin}
             onRegister={onRegister}
@@ -584,6 +622,56 @@ export function HomeView({
           />
         )}
       </main>
+
+      {/* Room Password Prompt Modal */}
+      {passwordModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void attemptJoin(passwordModal.code, passwordInput);
+            }}
+            className="w-full max-w-sm rounded-3xl border-2 border-[#ffbe3d]/70 bg-[#10131e] p-6 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center gap-2">
+              <Lock className="h-5 w-5 text-[#ffbe3d]" />
+              <h3 className="font-display text-lg font-black text-white">
+                {t('enterRoomPasswordTitle', { code: passwordModal.code })}
+              </h3>
+            </div>
+            {passwordModal.wrong && (
+              <div className="mb-3 rounded-xl border border-red-400/50 bg-red-500/20 px-3 py-2 text-xs font-bold text-red-200">
+                {t('WRONG_PASSWORD')}
+              </div>
+            )}
+            <input
+              type="password"
+              autoFocus
+              required
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              placeholder={t('roomPasswordInputPlaceholder')}
+              className="w-full rounded-xl border border-white/25 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#ffbe3d]"
+            />
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPasswordModal(null)}
+                className="flex-1 rounded-xl border border-white/20 bg-white/10 py-2 text-sm font-bold text-white"
+              >
+                {t('cancelBtn')}
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !passwordInput.trim()}
+                className="flex-1 rounded-xl bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-2 font-display text-sm font-black text-[#0b0d12]"
+              >
+                {t('joinRoomBtn')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </>
   );
 }

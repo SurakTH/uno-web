@@ -42,12 +42,22 @@ function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, storedBuf);
 }
 
-function sanitizeAvatar(avatar: unknown, allowCustomImage = false): string {
+function sanitizeAvatar(
+  avatar: unknown,
+  opts: { allowCustomImage?: boolean; currentAvatar?: string } = {},
+): string {
   if (typeof avatar === 'string') {
     const trimmed = avatar.trim();
     if (trimmed.startsWith('data:image/')) {
-      if (!allowCustomImage) {
+      // Always preserve existing custom photo when editing other profile fields
+      if (opts.currentAvatar && trimmed === opts.currentAvatar) {
+        return trimmed;
+      }
+      if (!opts.allowCustomImage) {
         throw new Error('ACCOUNT_REQUIRED_FOR_AVATAR');
+      }
+      if (!config.allowAvatarUpload) {
+        throw new Error('AVATAR_UPLOAD_DISABLED');
       }
       if (!DATA_IMAGE_RE.test(trimmed) || trimmed.length > 140_000) {
         throw new Error('AVATAR_INVALID');
@@ -101,6 +111,10 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
 
   router.post('/guest', async (req: Request, res: Response) => {
     try {
+      if (!config.allowGuestPlay) {
+        res.status(403).json({ error: 'GUEST_DISABLED' });
+        return;
+      }
       const displayName = sanitizeDisplayName(
         req.body?.displayName,
         `Guest${Math.floor(100 + Math.random() * 900)}`,
@@ -118,7 +132,16 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       await saveSession(token, user, config.guestSessionTtlSeconds);
       res.json({ token, user, activeRoomCode: null });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      const msg = (err as Error).message;
+      if (msg === 'AVATAR_UPLOAD_DISABLED') {
+        res.status(403).json({ error: msg });
+        return;
+      }
+      if (msg === 'AVATAR_INVALID') {
+        res.status(400).json({ error: msg });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -142,7 +165,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       }
 
       const displayName = sanitizeDisplayName(req.body?.displayName, rawUsername);
-      const avatar = sanitizeAvatar(req.body?.avatar, true);
+      const avatar = sanitizeAvatar(req.body?.avatar, { allowCustomImage: true });
       const cardBack = sanitizeCardBack(req.body?.cardBack);
       const id = `user_${crypto.randomUUID()}`;
       const account = {
@@ -170,7 +193,16 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       await saveSession(token, user, config.accountSessionTtlSeconds);
       res.status(201).json({ token, user, activeRoomCode: null });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      const msg = (err as Error).message;
+      if (msg === 'AVATAR_UPLOAD_DISABLED') {
+        res.status(403).json({ error: msg });
+        return;
+      }
+      if (msg === 'AVATAR_INVALID') {
+        res.status(400).json({ error: msg });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -199,7 +231,16 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       const activeRoomCode = await resolveValidActiveRoom(user.id);
       res.json({ token, user, activeRoomCode });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      const msg = (err as Error).message;
+      if (msg === 'AVATAR_UPLOAD_DISABLED') {
+        res.status(403).json({ error: msg });
+        return;
+      }
+      if (msg === 'AVATAR_INVALID') {
+        res.status(400).json({ error: msg });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -219,7 +260,16 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       const stats = !user.isGuest ? await loadUserStats(user.id) : undefined;
       res.json({ user: { ...user, stats }, activeRoomCode });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      const msg = (err as Error).message;
+      if (msg === 'AVATAR_UPLOAD_DISABLED') {
+        res.status(403).json({ error: msg });
+        return;
+      }
+      if (msg === 'AVATAR_INVALID') {
+        res.status(400).json({ error: msg });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -241,7 +291,10 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         displayName: sanitizeDisplayName(req.body?.displayName, user.displayName),
         avatar:
           req.body?.avatar !== undefined
-            ? sanitizeAvatar(req.body.avatar, !user.isGuest)
+            ? sanitizeAvatar(req.body.avatar, {
+                allowCustomImage: !user.isGuest,
+                currentAvatar: user.avatar,
+              })
             : user.avatar,
         cardBack: req.body?.cardBack ? sanitizeCardBack(req.body.cardBack) : (user.cardBack ?? 'classic'),
       };
@@ -266,7 +319,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       res.json({ user: updated });
     } catch (err) {
       const msg = (err as Error).message;
-      if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') {
+      if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR' || msg === 'AVATAR_UPLOAD_DISABLED') {
         res.status(403).json({ error: msg });
         return;
       }
@@ -293,7 +346,16 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       const history = user.isGuest ? [] : await loadMatchHistory(user.id);
       res.json({ history });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      const msg = (err as Error).message;
+      if (msg === 'AVATAR_UPLOAD_DISABLED') {
+        res.status(403).json({ error: msg });
+        return;
+      }
+      if (msg === 'AVATAR_INVALID') {
+        res.status(400).json({ error: msg });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 
@@ -305,7 +367,16 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       }
       res.json({ ok: true });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      const msg = (err as Error).message;
+      if (msg === 'AVATAR_UPLOAD_DISABLED') {
+        res.status(403).json({ error: msg });
+        return;
+      }
+      if (msg === 'AVATAR_INVALID') {
+        res.status(400).json({ error: msg });
+        return;
+      }
+      res.status(500).json({ error: msg });
     }
   });
 

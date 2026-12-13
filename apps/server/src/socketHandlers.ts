@@ -26,6 +26,7 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
         payload?.rules,
         payload?.isPublic ?? true,
         payload?.name,
+        payload?.password,
       );
       return { code };
     });
@@ -40,7 +41,7 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
 
   socket.on('room:join', (payload, cb) => {
     wrap(cb, async () => {
-      const code = await manager.joinRoom(socket, payload.code);
+      const code = await manager.joinRoom(socket, payload.code, payload.password);
       return { code };
     });
   });
@@ -81,8 +82,18 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
     wrap(cb, () => manager.removePlayer(socket, payload.targetPlayerId));
   });
 
-  socket.on('room:start', (cb) => {
-    wrap(cb, () => manager.startGame(socket));
+  socket.on('room:start', (payloadOrCb, maybeCb) => {
+    const cb = typeof payloadOrCb === 'function' ? payloadOrCb : maybeCb;
+    const force = typeof payloadOrCb === 'object' && payloadOrCb !== null ? Boolean(payloadOrCb.force) : false;
+    wrap(cb, () => manager.startGame(socket, force));
+  });
+
+  socket.on('room:toggle_ready', (cb) => {
+    wrap(cb, () => manager.toggleReady(socket));
+  });
+
+  socket.on('room:update_password', (payload, cb) => {
+    wrap(cb, () => manager.updatePassword(socket, payload.password));
   });
 
   socket.on('room:rematch', (cb) => {
@@ -111,6 +122,10 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
 
   socket.on('spectator:queue_next', (payload, cb) => {
     wrap(cb, () => manager.toggleSpectatorQueue(socket, payload.wantsToJoin));
+  });
+
+  socket.on('spectator:cheer', (payload, cb) => {
+    wrap(cb, () => manager.cheerPlayer(socket, payload.targetPlayerId));
   });
 
   socket.on('game:play_card', (payload, cb) => {

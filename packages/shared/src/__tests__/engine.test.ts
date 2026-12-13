@@ -5,6 +5,7 @@ import {
   catchUno,
   chooseSwapTarget,
   chooseWildColor,
+  clampRules,
   createUnoDeck,
   DEFAULT_HOUSE_RULES,
   drawCard,
@@ -464,5 +465,46 @@ describe('UNO engine rules', () => {
     expect(koRes.players[0].eliminated).toBe(true);
     expect(koRes.players[0].hand).toHaveLength(0);
     expect(koRes.game.currentPlayerIndex).toBe(1);
+  });
+
+  it('clamps custom numeric rules and exposes ready, hasPassword, and cheerCounts', () => {
+    const clamped = clampRules({
+      startingHandSize: 99,
+      botDelaySeconds: 0.1,
+      turnTimerSeconds: 999,
+      targetScore: 10,
+    });
+    expect(clamped.startingHandSize).toBe(12);
+    expect(clamped.botDelaySeconds).toBe(0.5);
+    expect(clamped.botSpeed).toBe('fast');
+    expect(clamped.turnTimerSeconds).toBe(180);
+    expect(clamped.targetScore).toBe(50);
+
+    const players = makePlayers(2);
+    const rules = clampRules({ startingHandSize: 9 });
+    const base = startNewGame(players, rules);
+    expect(base.players[0].hand).toHaveLength(9);
+
+    const room: RoomState = {
+      code: 'CLAMP1',
+      status: 'lobby',
+      passwordHash: 'salt:hash',
+      rules,
+      players: base.players,
+      spectators: [
+        { id: 's1', displayName: 'Spec1', avatar: '🦊', wantsToJoinNext: false, cheeredPlayerId: 'p1' },
+        { id: 's2', displayName: 'Spec2', avatar: '🐼', wantsToJoinNext: false, cheeredPlayerId: 'p1' },
+      ],
+      game: null,
+      chat: [],
+      eventLog: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const view = sanitizeRoomForViewer(room, 'p1');
+    expect(view.hasPassword).toBe(true);
+    expect(view.cheerCounts['p1']).toBe(2);
+    expect(view.players[0].ready).toBe(true);
+    expect(view.players[1].ready).toBe(false);
   });
 });

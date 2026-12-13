@@ -23,6 +23,7 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   jumpIn: false,
   allowAutoPlay: true,
   botSpeed: 'normal',
+  botDelaySeconds: 3,
   turnTimerSeconds: 30,
   gameMode: 'ffa',
   targetScore: 0,
@@ -30,6 +31,53 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   noMercyMode: false,
   startingHandSize: 7,
 };
+
+export function clampRules(
+  patch: Partial<HouseRules>,
+  base: HouseRules = DEFAULT_HOUSE_RULES,
+): HouseRules {
+  const merged: HouseRules = { ...base, ...patch };
+
+  // startingHandSize: 2..12
+  const rawHand = Number(merged.startingHandSize);
+  merged.startingHandSize = Number.isFinite(rawHand)
+    ? Math.max(2, Math.min(12, Math.round(rawHand)))
+    : 7;
+
+  // turnTimerSeconds: 0 or 5..180
+  const rawTimer = Number(merged.turnTimerSeconds);
+  if (!Number.isFinite(rawTimer) || rawTimer <= 0) {
+    merged.turnTimerSeconds = 0;
+  } else {
+    merged.turnTimerSeconds = Math.max(5, Math.min(180, Math.round(rawTimer)));
+  }
+
+  // targetScore: 0 or 50..2000
+  const rawTarget = Number(merged.targetScore);
+  if (!Number.isFinite(rawTarget) || rawTarget <= 0) {
+    merged.targetScore = 0;
+  } else {
+    merged.targetScore = Math.max(50, Math.min(2000, Math.round(rawTarget)));
+  }
+
+  // botDelaySeconds (0.5..10.0) & botSpeed sync
+  if (patch.botDelaySeconds !== undefined) {
+    const rawDelay = Number(patch.botDelaySeconds);
+    const clamped = Number.isFinite(rawDelay)
+      ? Math.max(0.5, Math.min(10, Math.round(rawDelay * 10) / 10))
+      : 3;
+    merged.botDelaySeconds = clamped;
+    merged.botSpeed = clamped <= 2 ? 'fast' : clamped >= 4 ? 'slow' : 'normal';
+  } else if (patch.botSpeed !== undefined) {
+    merged.botDelaySeconds =
+      patch.botSpeed === 'fast' ? 1.5 : patch.botSpeed === 'slow' ? 4.5 : 3;
+  } else if (merged.botDelaySeconds === undefined) {
+    merged.botDelaySeconds =
+      merged.botSpeed === 'fast' ? 1.5 : merged.botSpeed === 'slow' ? 4.5 : 3;
+  }
+
+  return merged;
+}
 
 export function calculateCardPoints(card: Card): number {
   if (card.value === 'wild' || card.value === 'wild4' || card.value === 'wild6' || card.value === 'wild10') {
@@ -441,7 +489,8 @@ export function startNewGame(
 
   let deck = shuffle(createUnoDeck(rules.noMercyMode), rng);
   const players = clonePlayers(playersInput);
-  const handCount = rules.startingHandSize || 7;
+  const rawHand = Number(rules.startingHandSize || 7);
+  const handCount = Number.isFinite(rawHand) ? Math.max(2, Math.min(12, Math.round(rawHand))) : 7;
 
   players.forEach((player, idx) => {
     player.hand = deck.splice(0, handCount);
@@ -1768,6 +1817,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     botControlled: p.botControlled,
     cardCount: p.hand.length,
     calledUno: p.calledUno,
+    ready: Boolean(p.isHost || p.isBot || p.ready),
     eliminated: Boolean(p.eliminated),
     wins: p.wins ?? 0,
     team: p.team,
@@ -1830,14 +1880,23 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     }
   }
 
+  const cheerCounts: Record<string, number> = {};
+  for (const s of room.spectators) {
+    if (s.cheeredPlayerId) {
+      cheerCounts[s.cheeredPlayerId] = (cheerCounts[s.cheeredPlayerId] ?? 0) + 1;
+    }
+  }
+
   return {
     code: room.code,
     name: room.name || `UNO #${room.code}`,
     isPublic: room.isPublic ?? false,
+    hasPassword: Boolean(room.passwordHash),
     status: room.status,
     rules: room.rules,
     players,
     spectators: room.spectators,
+    cheerCounts,
     game: sanitizedGame,
     roundNumber: room.roundNumber ?? 1,
     teamScores: room.teamScores ?? { A: 0, B: 0 },

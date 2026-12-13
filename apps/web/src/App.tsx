@@ -18,6 +18,7 @@ function UnoAppInner() {
     user,
     activeRoomCode,
     setActiveRoomCode,
+    serverConfig,
     loading,
     refreshMe,
     login,
@@ -49,6 +50,8 @@ function UnoAppInner() {
     updateBotDifficulty,
     removePlayer,
     startGame,
+    toggleReady,
+    updatePassword,
     rematch,
     returnLobby,
     togglePause,
@@ -56,6 +59,7 @@ function UnoAppInner() {
     closeRoom,
     kickMidGame,
     toggleSpectatorQueue,
+    cheerPlayer,
     playCard,
     playCards,
     jumpIn,
@@ -115,6 +119,13 @@ function UnoAppInner() {
         });
     }
   }, [connected, room, loading, activeRoomCode, joinRoom, setActiveRoomCode]);
+
+  // If guest play is disabled and user is not logged in, default Home tab to Account
+  useEffect(() => {
+    if (!loading && !user && !serverConfig.allowGuestPlay) {
+      setHomeTab('account');
+    }
+  }, [loading, user, serverConfig.allowGuestPlay]);
 
   // Clear activeRoomCode if room was closed or player was kicked
   useEffect(() => {
@@ -188,6 +199,7 @@ function UnoAppInner() {
       {!room ? (
         <HomeView
           user={user}
+          serverConfig={serverConfig}
           activeRoomCode={activeRoomCode}
           resumingRoom={resumingRoom}
           connected={connected}
@@ -198,9 +210,9 @@ function UnoAppInner() {
               void refreshMe();
             }
           }}
-          onCreateRoom={async (isPublic, name) => {
+          onCreateRoom={async (isPublic, name, password) => {
             explicitlyLeftRef.current = false;
-            const res = await createRoom(undefined, isPublic, name);
+            const res = await createRoom(undefined, isPublic, name, password);
             setActiveRoomCode(res.code);
           }}
           onQuickPlay={async () => {
@@ -208,9 +220,9 @@ function UnoAppInner() {
             const res = await quickPlay();
             setActiveRoomCode(res.code);
           }}
-          onJoinRoom={async (code) => {
+          onJoinRoom={async (code, password) => {
             explicitlyLeftRef.current = false;
-            const res = await joinRoom(code);
+            const res = await joinRoom(code, password);
             setActiveRoomCode(res.code);
           }}
           onUpdateProfile={updateProfile}
@@ -223,12 +235,14 @@ function UnoAppInner() {
           room={room}
           onUpdateRules={updateRules}
           onUpdateVisibility={updateVisibility}
+          onUpdatePassword={updatePassword}
           onUpdateName={updateRoomName}
           onShuffleSeats={shuffleSeats}
           onTransferHost={transferHost}
           onAddBot={addBot}
           onUpdateBotDifficulty={updateBotDifficulty}
           onRemovePlayer={removePlayer}
+          onToggleReady={toggleReady}
           onStartGame={startGame}
           onLeaveRoom={handleLeave}
           onCloseRoom={async () => {
@@ -266,6 +280,7 @@ function UnoAppInner() {
           onCallUno={callUno}
           onCatchUno={catchUno}
           onToggleSpectatorQueue={toggleSpectatorQueue}
+          onCheerPlayer={cheerPlayer}
           onRematch={rematch}
           onReturnLobby={returnLobby}
           onLeaveRoom={handleLeave}
@@ -279,6 +294,7 @@ function UnoAppInner() {
       <AuthModal
         open={authOpen}
         user={user}
+        allowAvatarUpload={serverConfig.allowAvatarUpload}
         onClose={() => setAuthOpen(false)}
         onUpdateProfile={updateProfile}
         onLogin={login}

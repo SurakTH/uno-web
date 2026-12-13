@@ -1,4 +1,11 @@
-import type { AuthUser, CardBackSkin, LeaderboardEntry, MatchHistoryEntry, PublicRoomSummary } from '@uno/shared';
+import type {
+  AuthUser,
+  CardBackSkin,
+  LeaderboardEntry,
+  MatchHistoryEntry,
+  PublicRoomSummary,
+  ServerPublicConfig,
+} from '@uno/shared';
 
 const TOKEN_KEY = 'uno_auth_token';
 
@@ -68,6 +75,10 @@ export const authApi = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   history: () => request<{ history: MatchHistoryEntry[] }>('/api/auth/history'),
+};
+
+export const configApi = {
+  get: () => request<ServerPublicConfig>('/api/config'),
 };
 
 export const roomsApi = {

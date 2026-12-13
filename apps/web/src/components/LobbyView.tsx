@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bot,
   Check,
+  CheckCircle2,
+  Clock,
   Copy,
   Crown,
   Globe,
+  KeyRound,
   Link2,
   Lock,
   LogOut,
@@ -29,13 +32,15 @@ interface LobbyViewProps {
   room: SanitizedRoomState;
   onUpdateRules: (rules: Partial<HouseRules>) => Promise<void>;
   onUpdateVisibility: (isPublic: boolean) => Promise<void>;
+  onUpdatePassword: (password: string) => Promise<void>;
   onUpdateName: (name: string) => Promise<void>;
   onShuffleSeats: () => Promise<void>;
   onTransferHost: (targetId: string) => Promise<void>;
   onAddBot: (difficulty: BotDifficulty) => Promise<void>;
   onUpdateBotDifficulty: (targetId: string, difficulty: BotDifficulty) => Promise<void>;
   onRemovePlayer: (targetId: string) => Promise<void>;
-  onStartGame: () => Promise<void>;
+  onToggleReady: () => Promise<void>;
+  onStartGame: (force?: boolean) => Promise<void>;
   onLeaveRoom: () => Promise<void>;
   onCloseRoom: () => Promise<void>;
   onSendChat: (text: string) => Promise<void>;
@@ -45,12 +50,14 @@ export function LobbyView({
   room,
   onUpdateRules,
   onUpdateVisibility,
+  onUpdatePassword,
   onUpdateName,
   onShuffleSeats,
   onTransferHost,
   onAddBot,
   onUpdateBotDifficulty,
   onRemovePlayer,
+  onToggleReady,
   onStartGame,
   onLeaveRoom,
   onCloseRoom,
@@ -61,12 +68,49 @@ export function LobbyView({
   const [botDiff, setBotDiff] = useState<BotDifficulty>('medium');
   const [qrOpen, setQrOpen] = useState(false);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [passwordDraft, setPasswordDraft] = useState('');
   const [rightTab, setRightTab] = useState<'mode' | 'rules' | 'chat'>('mode');
   const [editingName, setEditingName] = useState(room.name);
+  const [forceClicks, setForceClicks] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  // Local draft strings for smooth numeric typing before blur/enter commit
+  const [handDraft, setHandDraft] = useState(String(room.rules.startingHandSize));
+  const [botSecDraft, setBotSecDraft] = useState(String(room.rules.botDelaySeconds ?? 3));
+  const [timerDraft, setTimerDraft] = useState(String(room.rules.turnTimerSeconds));
+  const [targetDraft, setTargetDraft] = useState(String(room.rules.targetScore));
+
+  useEffect(() => {
+    setHandDraft(String(room.rules.startingHandSize));
+  }, [room.rules.startingHandSize]);
+  useEffect(() => {
+    setBotSecDraft(String(room.rules.botDelaySeconds ?? 3));
+  }, [room.rules.botDelaySeconds]);
+  useEffect(() => {
+    setTimerDraft(String(room.rules.turnTimerSeconds));
+  }, [room.rules.turnTimerSeconds]);
+  useEffect(() => {
+    setTargetDraft(String(room.rules.targetScore));
+  }, [room.rules.targetScore]);
+
+  useEffect(() => {
+    if (forceClicks === 0) return;
+    const id = setTimeout(() => setForceClicks(0), 4000);
+    return () => clearTimeout(id);
+  }, [forceClicks]);
 
   const me = room.players.find((p) => p.id === room.myPlayerId);
   const isHost = Boolean(me?.isHost);
+
+  const nonHostHumans = room.players.filter((p) => !p.isBot && !p.isHost);
+  const unreadyCount = nonHostHumans.filter((p) => !p.ready).length;
+
+  useEffect(() => {
+    if (unreadyCount === 0 && forceClicks > 0) {
+      setForceClicks(0);
+    }
+  }, [unreadyCount, forceClicks]);
 
   const copyText = async (text: string, mode: 'code' | 'link') => {
     await navigator.clipboard.writeText(text).catch(() => undefined);
@@ -108,6 +152,7 @@ export function LobbyView({
         chaosMode: false,
         startingHandSize: 7,
         botSpeed: 'normal',
+        botDelaySeconds: 3,
         turnTimerSeconds: 30,
       });
     } else if (preset === 'nomercy') {
@@ -122,6 +167,7 @@ export function LobbyView({
         chaosMode: false,
         startingHandSize: 7,
         botSpeed: 'normal',
+        botDelaySeconds: 3,
         turnTimerSeconds: 30,
       });
     } else if (preset === 'chaos') {
@@ -136,6 +182,7 @@ export function LobbyView({
         chaosMode: true,
         startingHandSize: 7,
         botSpeed: 'normal',
+        botDelaySeconds: 3,
         turnTimerSeconds: 30,
       });
     } else {
@@ -148,8 +195,56 @@ export function LobbyView({
         chaosMode: false,
         startingHandSize: 5,
         botSpeed: 'fast',
+        botDelaySeconds: 1.5,
         turnTimerSeconds: 15,
       });
+    }
+  };
+
+  const commitHand = () => {
+    if (!isHost) return;
+    const n = Number.parseInt(handDraft, 10);
+    const val = Number.isFinite(n) ? Math.max(2, Math.min(12, n)) : 7;
+    setHandDraft(String(val));
+    if (val !== room.rules.startingHandSize) void onUpdateRules({ startingHandSize: val });
+  };
+
+  const commitBotSec = () => {
+    if (!isHost) return;
+    const n = Number.parseFloat(botSecDraft);
+    const val = Number.isFinite(n) ? Math.max(0.5, Math.min(10, Math.round(n * 10) / 10)) : 3;
+    setBotSecDraft(String(val));
+    if (val !== (room.rules.botDelaySeconds ?? 3)) void onUpdateRules({ botDelaySeconds: val });
+  };
+
+  const commitTimer = () => {
+    if (!isHost) return;
+    const n = Number.parseInt(timerDraft, 10);
+    const val = !Number.isFinite(n) || n <= 0 ? 0 : Math.max(5, Math.min(180, n));
+    setTimerDraft(String(val));
+    if (val !== room.rules.turnTimerSeconds) void onUpdateRules({ turnTimerSeconds: val });
+  };
+
+  const commitTarget = () => {
+    if (!isHost) return;
+    const n = Number.parseInt(targetDraft, 10);
+    const val = !Number.isFinite(n) || n <= 0 ? 0 : Math.max(50, Math.min(2000, n));
+    setTargetDraft(String(val));
+    if (val !== room.rules.targetScore) void onUpdateRules({ targetScore: val });
+  };
+
+  const handleHostStartClick = async () => {
+    setError(null);
+    if (unreadyCount > 0 && forceClicks < 2) {
+      setForceClicks((c) => c + 1);
+      return;
+    }
+    const force = unreadyCount > 0;
+    setForceClicks(0);
+    try {
+      await onStartGame(force);
+    } catch (err) {
+      setError(t((err as Error).message));
     }
   };
 
@@ -174,7 +269,11 @@ export function LobbyView({
   if (room.rules.chaosMode) activeBadges.push('Chaos');
   if (room.rules.multiPlayNumbers) activeBadges.push('Combo');
   if (room.rules.jumpIn) activeBadges.push('Jump-In');
-  activeBadges.push(`${room.rules.startingHandSize} Cards`);
+  activeBadges.push(t('cardsUnitBadge', { count: room.rules.startingHandSize }));
+  activeBadges.push(t('botUnitBadge', { sec: room.rules.botDelaySeconds ?? 3 }));
+  if (room.hasPassword) activeBadges.push('🔒 PIN');
+
+  const botDelayVal = room.rules.botDelaySeconds ?? 3;
 
   return (
     <>
@@ -209,7 +308,7 @@ export function LobbyView({
               </span>
 
               <span
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold ${
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap ${
                   room.isPublic
                     ? 'bg-[#28d4f0]/20 text-[#28d4f0]'
                     : 'bg-[#ffbe3d]/20 text-[#ffbe3d]'
@@ -218,13 +317,20 @@ export function LobbyView({
                 {room.isPublic ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
                 {room.isPublic ? t('publicBadge') : t('privateBadge')}
               </span>
+
+              {room.hasPassword && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-200 whitespace-nowrap">
+                  <KeyRound className="h-3 w-3" />
+                  {t('passwordLockedBadge')}
+                </span>
+              )}
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => copyText(room.code, 'code')}
-                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white hover:border-[#ffbe3d]"
+                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
               >
                 {copiedMode === 'code' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                 <span>{copiedMode === 'code' ? t('copied') : t('copyCode')}</span>
@@ -232,7 +338,7 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={() => copyText(inviteUrl, 'link')}
-                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white hover:border-[#ffbe3d]"
+                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
               >
                 {copiedMode === 'link' ? <Check className="h-3 w-3 text-emerald-400" /> : <Link2 className="h-3 w-3" />}
                 <span>{copiedMode === 'link' ? t('copied') : t('copyLink')}</span>
@@ -240,20 +346,33 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={() => setQrOpen(true)}
-                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white hover:border-[#28d4f0]"
+                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#28d4f0]"
               >
                 <QrCode className="h-3 w-3 text-[#28d4f0]" />
                 <span>{t('qrBtn')}</span>
               </button>
               {isHost && (
-                <button
-                  type="button"
-                  onClick={() => void onUpdateVisibility(!room.isPublic)}
-                  className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white hover:border-[#28d4f0]"
-                >
-                  {room.isPublic ? <Globe className="h-3 w-3 text-[#28d4f0]" /> : <Lock className="h-3 w-3 text-[#ffbe3d]" />}
-                  <span>{room.isPublic ? t('publicRoom') : t('privateRoom')}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void onUpdateVisibility(!room.isPublic)}
+                    className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#28d4f0]"
+                  >
+                    {room.isPublic ? <Globe className="h-3 w-3 text-[#28d4f0]" /> : <Lock className="h-3 w-3 text-[#ffbe3d]" />}
+                    <span>{room.isPublic ? t('publicRoom') : t('privateRoom')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasswordDraft('');
+                      setPasswordModalOpen(true);
+                    }}
+                    className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
+                  >
+                    <KeyRound className="h-3 w-3 text-[#ffbe3d]" />
+                    <span>{t('setPasswordBtn')}</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -263,7 +382,7 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={() => setConfirmCloseOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-500/15 px-3 py-2 text-xs font-bold text-red-200 transition-colors hover:bg-red-500/30"
+                className="flex items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-500/15 px-3 py-2 text-xs font-bold text-red-200 whitespace-nowrap transition-colors hover:bg-red-500/30"
               >
                 <XOctagon className="h-4 w-4" />
                 <span>{t('closeRoomBtn')}</span>
@@ -272,7 +391,7 @@ export function LobbyView({
             <button
               type="button"
               onClick={onLeaveRoom}
-              className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3.5 py-2 text-xs font-bold text-slate-200 transition-colors hover:border-red-400 hover:text-red-200"
+              className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3.5 py-2 text-xs font-bold text-slate-200 whitespace-nowrap transition-colors hover:border-red-400 hover:text-red-200"
             >
               <LogOut className="h-4 w-4" />
               <span>{t('leaveRoom')}</span>
@@ -288,7 +407,7 @@ export function LobbyView({
 
         {/* Balanced 2-Column Lobby Workspace */}
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Left: Players & Start CTA */}
+          {/* Left: Players & Ready / Start CTA */}
           <section className="flex flex-col justify-between space-y-4 rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl lg:col-span-6">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -300,7 +419,7 @@ export function LobbyView({
                     <button
                       type="button"
                       onClick={() => void onShuffleSeats()}
-                      className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-slate-200 hover:border-[#ffbe3d]"
+                      className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-slate-200 whitespace-nowrap hover:border-[#ffbe3d]"
                     >
                       <Shuffle className="h-3 w-3" />
                       <span>{t('shuffleSeats')}</span>
@@ -322,7 +441,7 @@ export function LobbyView({
                     <button
                       type="button"
                       onClick={() => void onAddBot(botDiff)}
-                      className="flex items-center gap-1 rounded-xl border border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] px-3 py-1.5 font-display text-xs font-black text-white shadow transition-transform hover:scale-105"
+                      className="flex items-center gap-1 rounded-xl border border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] px-3 py-1.5 font-display text-xs font-black text-white whitespace-nowrap shadow transition-transform hover:scale-105"
                     >
                       <Bot className="h-3.5 w-3.5" />
                       <span>{t('addBotBtn')}</span>
@@ -349,15 +468,36 @@ export function LobbyView({
                               {player.displayName}
                             </span>
                             {player.id === room.myPlayerId && (
-                              <span className="text-[11px] font-bold text-[#ffbe3d]">
+                              <span className="shrink-0 text-[11px] font-bold text-[#ffbe3d]">
                                 ({t('youTag')})
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#28d4f0]">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-[#28d4f0]">
                             <span>
                               {player.isHost ? t('hostTag') : player.isBot ? t('botTag') : ''}
                             </span>
+                            {!player.isHost && !player.isBot && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[10px] font-black ${
+                                  player.ready
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {player.ready ? (
+                                  <>
+                                    <CheckCircle2 className="h-2.5 w-2.5" />
+                                    {t('readyYes')}
+                                  </>
+                                ) : (
+                                  <>
+                                    <Clock className="h-2.5 w-2.5" />
+                                    {t('readyWait')}
+                                  </>
+                                )}
+                              </span>
+                            )}
                             {teamLabel && (
                               <span
                                 className={`rounded px-1 text-[10px] font-black ${
@@ -426,7 +566,7 @@ export function LobbyView({
                 {activeBadges.map((b) => (
                   <span
                     key={b}
-                    className="rounded-lg border border-white/15 bg-black/40 px-2 py-0.5 text-[11px] font-bold text-[#ffbe3d]"
+                    className="rounded-lg border border-white/15 bg-black/40 px-2 py-0.5 text-[11px] font-bold text-[#ffbe3d] whitespace-nowrap"
                   >
                     {b}
                   </span>
@@ -437,58 +577,72 @@ export function LobbyView({
                 <button
                   type="button"
                   disabled={room.players.length < 2 || team2v2Blocked}
-                  onClick={async () => {
-                    setError(null);
-                    try {
-                      await onStartGame();
-                    } catch (err) {
-                      setError(t((err as Error).message));
-                    }
-                  }}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3.5 font-display text-lg font-black text-[#0b0d12] shadow-xl transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-40"
+                  onClick={() => void handleHostStartClick()}
+                  className={`flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white py-3.5 font-display text-sm font-black shadow-xl transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-40 sm:text-base ${
+                    forceClicks === 2
+                      ? 'animate-pulse bg-gradient-to-r from-red-600 to-orange-500 text-white'
+                      : forceClicks === 1
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0d12]'
+                        : 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                  }`}
                 >
-                  <Play className="h-5 w-5 fill-current" />
-                  <span>
+                  <Play className="h-5 w-5 shrink-0 fill-current" />
+                  <span className="truncate px-2">
                     {team2v2Blocked
                       ? t('TEAM_2V2_REQUIRES_4')
                       : room.players.length < 2
                         ? t('needTwoPlayers')
-                        : t('startGameBtn')}
+                        : unreadyCount > 0
+                          ? forceClicks === 0
+                            ? t('startWaitReady', { count: unreadyCount })
+                            : forceClicks === 1
+                              ? t('forceStartTap2')
+                              : t('forceStartTap1')
+                          : t('startGameBtn')}
                   </span>
                 </button>
               ) : (
-                <div className="rounded-2xl border border-white/15 bg-black/40 py-3 text-center text-sm font-semibold text-slate-300">
-                  {t('waitingHost')}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => void onToggleReady()}
+                  className={`flex w-full items-center justify-center gap-2 rounded-2xl border-2 py-3 font-display text-base font-black shadow-xl transition-transform hover:scale-[1.01] ${
+                    me?.ready
+                      ? 'border-emerald-300 bg-emerald-500/25 text-emerald-100'
+                      : 'border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] text-white'
+                  }`}
+                >
+                  <CheckCircle2 className="h-5 w-5" />
+                  <span>{me?.ready ? t('cancelReadyBtn') : t('readyUpBtn')}</span>
+                </button>
               )}
             </div>
           </section>
 
-          {/* Right: Clean 3-Tab Settings & Chat */}
+          {/* Right: Clean 3-Tab Settings & Chat (Zero-Overflow Layout) */}
           <section className="rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl lg:col-span-6">
             <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setRightTab('mode')}
-                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
+                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 whitespace-nowrap transition-colors ${
                   rightTab === 'mode'
                     ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('lobbyTabMode')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setRightTab('rules')}
-                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
+                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 whitespace-nowrap transition-colors ${
                   rightTab === 'rules'
                     ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <Sliders className="h-3.5 w-3.5" />
+                <Sliders className="h-3.5 w-3.5 shrink-0" />
                 <span>
                   {t('lobbyTabRules')} ({activeRuleCount})
                 </span>
@@ -496,19 +650,19 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={() => setRightTab('chat')}
-                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
+                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 whitespace-nowrap transition-colors ${
                   rightTab === 'chat'
                     ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                <MessageSquare className="h-3.5 w-3.5" />
+                <MessageSquare className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('chatTab')}</span>
               </button>
             </div>
 
             {rightTab === 'mode' && (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {/* 4 Quick Presets */}
                 {isHost && (
                   <div className="rounded-2xl border border-white/15 bg-black/35 p-3">
@@ -517,28 +671,28 @@ export function LobbyView({
                       <button
                         type="button"
                         onClick={() => applyPreset('classic')}
-                        className="rounded-xl bg-white/10 py-1.5 text-xs font-bold text-white hover:bg-[#ffbe3d] hover:text-[#0b0d12]"
+                        className="rounded-xl bg-white/10 py-1.5 text-xs font-bold text-white whitespace-nowrap hover:bg-[#ffbe3d] hover:text-[#0b0d12]"
                       >
                         {t('presetClassic')}
                       </button>
                       <button
                         type="button"
                         onClick={() => applyPreset('nomercy')}
-                        className="rounded-xl bg-red-500/25 py-1.5 text-xs font-bold text-red-200 hover:bg-red-500 hover:text-white"
+                        className="rounded-xl bg-red-500/25 py-1.5 text-xs font-bold text-red-200 whitespace-nowrap hover:bg-red-500 hover:text-white"
                       >
                         {t('presetNoMercy')}
                       </button>
                       <button
                         type="button"
                         onClick={() => applyPreset('chaos')}
-                        className="rounded-xl bg-purple-500/25 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500 hover:text-white"
+                        className="rounded-xl bg-purple-500/25 py-1.5 text-xs font-bold text-purple-200 whitespace-nowrap hover:bg-purple-500 hover:text-white"
                       >
                         {t('presetChaos')}
                       </button>
                       <button
                         type="button"
                         onClick={() => applyPreset('blitz')}
-                        className="rounded-xl bg-[#28d4f0]/20 py-1.5 text-xs font-bold text-[#28d4f0] hover:bg-[#28d4f0] hover:text-[#0b0d12]"
+                        className="rounded-xl bg-[#28d4f0]/20 py-1.5 text-xs font-bold text-[#28d4f0] whitespace-nowrap hover:bg-[#28d4f0] hover:text-[#0b0d12]"
                       >
                         {t('presetBlitz')}
                       </button>
@@ -546,127 +700,203 @@ export function LobbyView({
                   </div>
                 )}
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {/* Game Mode */}
-                  <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
-                    <div className="mb-2 text-xs font-bold text-white">{t('gameModeLabel')}</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {(
-                        [
-                          ['ffa', 'modeFfa'],
-                          ['team2v2', 'modeTeam2v2'],
-                        ] as const
-                      ).map(([mode, labelKey]) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() => void onUpdateRules({ gameMode: mode })}
-                          className={`rounded-xl py-1.5 text-xs font-bold transition-colors ${
-                            room.rules.gameMode === mode
-                              ? 'bg-[#28d4f0] text-[#0b0d12]'
-                              : 'bg-black/45 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {t(labelKey)}
-                        </button>
-                      ))}
-                    </div>
+                {/* Full-Width Game Mode Row */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5">
+                  <span className="text-xs font-bold text-white">{t('gameModeLabel')}</span>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        ['ffa', 'modeFfa'],
+                        ['team2v2', 'modeTeam2v2'],
+                      ] as const
+                    ).map(([mode, labelKey]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => void onUpdateRules({ gameMode: mode })}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                          room.rules.gameMode === mode
+                            ? 'bg-[#28d4f0] text-[#0b0d12]'
+                            : 'bg-black/45 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {t(labelKey)}
+                      </button>
+                    ))}
                   </div>
+                </div>
 
-                  {/* Starting Hand Size */}
-                  <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
-                    <div className="mb-2 text-xs font-bold text-white">{t('startingHandLabel')}</div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {([5, 7, 10] as const).map((cnt) => (
-                        <button
-                          key={cnt}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() => void onUpdateRules({ startingHandSize: cnt })}
-                          className={`tabular-nums rounded-xl py-1.5 text-xs font-bold transition-colors ${
-                            room.rules.startingHandSize === cnt
-                              ? 'bg-[#ffbe3d] text-[#0b0d12]'
-                              : 'bg-black/45 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {cnt}
-                        </button>
-                      ))}
+                {/* Starting Hand Size (Presets + Custom Number 2..12) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5">
+                  <span className="text-xs font-bold text-white">{t('startingHandLabel')}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([5, 7, 10] as const).map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => void onUpdateRules({ startingHandSize: cnt })}
+                        className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold transition-colors ${
+                          room.rules.startingHandSize === cnt
+                            ? 'bg-[#ffbe3d] text-[#0b0d12]'
+                            : 'bg-black/45 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {cnt}
+                      </button>
+                    ))}
+                    <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/50 px-2 py-1">
+                      <input
+                        type="number"
+                        min={2}
+                        max={12}
+                        disabled={!isHost}
+                        value={handDraft}
+                        onChange={(e) => setHandDraft(e.target.value)}
+                        onBlur={commitHand}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitHand();
+                        }}
+                        aria-label={t('startingHandLabel')}
+                        className="tabular-nums w-11 bg-transparent text-center text-xs font-black text-[#ffbe3d] outline-none disabled:opacity-60"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {t('unitCards')}
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Target Score */}
-                <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
-                  <div className="mb-2 text-xs font-bold text-white">{t('targetScoreLabel')}</div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                {/* Bot Speed (Presets + Custom Number 0.5..10s) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5">
+                  <span className="text-xs font-bold text-white">{t('ruleBotSpeed')}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        ['slow', 4.5, 'speedSlow'],
+                        ['normal', 3, 'speedNormal'],
+                        ['fast', 1.5, 'speedFast'],
+                      ] as const
+                    ).map(([speed, sec, labelKey]) => (
+                      <button
+                        key={speed}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() =>
+                          void onUpdateRules({ botSpeed: speed, botDelaySeconds: sec })
+                        }
+                        className={`rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
+                          Math.abs(botDelayVal - sec) < 0.05
+                            ? 'bg-[#28d4f0] text-[#0b0d12]'
+                            : 'bg-black/45 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {t(labelKey)}
+                      </button>
+                    ))}
+                    <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/50 px-2 py-1">
+                      <input
+                        type="number"
+                        min={0.5}
+                        max={10}
+                        step={0.5}
+                        disabled={!isHost}
+                        value={botSecDraft}
+                        onChange={(e) => setBotSecDraft(e.target.value)}
+                        onBlur={commitBotSec}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitBotSec();
+                        }}
+                        aria-label={t('ruleBotSpeed')}
+                        className="tabular-nums w-11 bg-transparent text-center text-xs font-black text-[#28d4f0] outline-none disabled:opacity-60"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {t('unitSec')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Turn Timer (Presets + Custom Number 0 or 5..180s) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5">
+                  <span className="text-xs font-bold text-white">{t('ruleTimer')}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([0, 15, 30, 60] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => void onUpdateRules({ turnTimerSeconds: sec })}
+                        className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
+                          room.rules.turnTimerSeconds === sec
+                            ? 'bg-[#ffbe3d] text-[#0b0d12]'
+                            : 'bg-black/45 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {sec === 0 ? t('timerOff') : `${sec}`}
+                      </button>
+                    ))}
+                    <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/50 px-2 py-1">
+                      <input
+                        type="number"
+                        min={0}
+                        max={180}
+                        disabled={!isHost}
+                        value={timerDraft}
+                        onChange={(e) => setTimerDraft(e.target.value)}
+                        onBlur={commitTimer}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitTimer();
+                        }}
+                        aria-label={t('ruleTimer')}
+                        className="tabular-nums w-11 bg-transparent text-center text-xs font-black text-[#ffbe3d] outline-none disabled:opacity-60"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {t('unitSec')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Target Score (Presets + Custom Number 0 or 50..2000) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5">
+                  <span className="text-xs font-bold text-white">{t('targetScoreLabel')}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {([0, 200, 500] as const).map((pts) => (
                       <button
                         key={pts}
                         type="button"
                         disabled={!isHost}
                         onClick={() => void onUpdateRules({ targetScore: pts })}
-                        className={`tabular-nums rounded-xl py-1.5 text-xs font-bold transition-colors ${
+                        className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
                           room.rules.targetScore === pts
                             ? 'bg-[#ffbe3d] text-[#0b0d12]'
                             : 'bg-black/45 text-slate-300 hover:text-white'
                         }`}
                       >
-                        {pts === 0 ? t('targetSingle') : t('targetPts', { pts })}
+                        {pts === 0 ? t('targetSingle') : `${pts}`}
                       </button>
                     ))}
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {/* Bot Speed */}
-                  <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
-                    <div className="mb-2 text-xs font-bold text-white">{t('ruleBotSpeed')}</div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(
-                        [
-                          ['slow', 'speedSlow'],
-                          ['normal', 'speedNormal'],
-                          ['fast', 'speedFast'],
-                        ] as const
-                      ).map(([speed, labelKey]) => (
-                        <button
-                          key={speed}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() => void onUpdateRules({ botSpeed: speed })}
-                          className={`rounded-xl py-1.5 text-xs font-bold transition-colors ${
-                            room.rules.botSpeed === speed
-                              ? 'bg-[#28d4f0] text-[#0b0d12]'
-                              : 'bg-black/45 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {t(labelKey)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Turn Timer */}
-                  <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
-                    <div className="mb-2 text-xs font-bold text-white">{t('ruleTimer')}</div>
-                    <div className="grid grid-cols-4 gap-1">
-                      {([0, 15, 30, 60] as const).map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() => void onUpdateRules({ turnTimerSeconds: sec })}
-                          className={`tabular-nums rounded-xl py-1.5 text-xs font-bold transition-colors ${
-                            room.rules.turnTimerSeconds === sec
-                              ? 'bg-[#ffbe3d] text-[#0b0d12]'
-                              : 'bg-black/45 text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          {sec === 0 ? t('timerOff') : t('timerSec', { sec })}
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/50 px-2 py-1">
+                      <input
+                        type="number"
+                        min={0}
+                        max={2000}
+                        step={50}
+                        disabled={!isHost}
+                        value={targetDraft}
+                        onChange={(e) => setTargetDraft(e.target.value)}
+                        onBlur={commitTarget}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitTarget();
+                        }}
+                        aria-label={t('targetScoreLabel')}
+                        className="tabular-nums w-12 bg-transparent text-center text-xs font-black text-[#ffbe3d] outline-none disabled:opacity-60"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {t('unitPts')}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -715,6 +945,56 @@ export function LobbyView({
       </main>
 
       <QrModal open={qrOpen} roomCode={room.code} onClose={() => setQrOpen(false)} />
+
+      {/* Host Room Password Modal */}
+      {passwordModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void onUpdatePassword(passwordDraft).then(() => setPasswordModalOpen(false));
+            }}
+            className="w-full max-w-sm rounded-3xl border-2 border-[#ffbe3d]/60 bg-[#10131e] p-6 shadow-2xl"
+          >
+            <h3 className="font-display text-lg font-black text-white">{t('setPasswordTitle')}</h3>
+            <p className="mt-1 text-xs text-slate-300">{t('setPasswordDesc')}</p>
+            <input
+              type="password"
+              maxLength={16}
+              value={passwordDraft}
+              onChange={(e) => setPasswordDraft(e.target.value)}
+              placeholder={t('roomPasswordInputPlaceholder')}
+              className="mt-4 w-full rounded-xl border border-white/25 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#ffbe3d]"
+            />
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPasswordModalOpen(false)}
+                className="flex-1 rounded-xl border border-white/20 bg-white/10 py-2 text-xs font-bold text-white"
+              >
+                {t('cancelBtn')}
+              </button>
+              {room.hasPassword && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void onUpdatePassword('').then(() => setPasswordModalOpen(false));
+                  }}
+                  className="flex-1 rounded-xl bg-red-600/80 py-2 text-xs font-bold text-white hover:bg-red-500"
+                >
+                  {t('clearPasswordBtn')}
+                </button>
+              )}
+              <button
+                type="submit"
+                className="flex-1 rounded-xl bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-2 font-display text-xs font-black text-[#0b0d12]"
+              >
+                {t('saveBtn')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Confirm Close Room Modal */}
       {confirmCloseOpen && (

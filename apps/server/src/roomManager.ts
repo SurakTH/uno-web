@@ -6,6 +6,7 @@ import {
   catchUno,
   chooseSwapTarget,
   chooseWildColor,
+  clampRules,
   decideBotMove,
   DEFAULT_HOUSE_RULES,
   drawCard,
@@ -23,7 +24,6 @@ import type {
   AchievementId,
   AuthUser,
   BotDifficulty,
-  BotSpeed,
   CardColor,
   ChatMessage,
   ClientToServerEvents,
@@ -95,6 +95,21 @@ function makeLog(key: string, params?: Record<string, string | number>): GameLog
   };
 }
 
+function hashRoomPassword(password: string): string {
+  const salt = crypto.randomBytes(8).toString('hex');
+  const hash = crypto.createHash('sha256').update(`${salt}:${password}`).digest('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyRoomPassword(password: string, stored: string): boolean {
+  const [salt, expectedHex] = stored.split(':');
+  if (!salt || !expectedHex) return false;
+  const actual = crypto.createHash('sha256').update(`${salt}:${password}`).digest();
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
 export class RoomManager {
   private rooms = new Map<string, RoomState>();
   private activeSockets = new Map<string, string>(); // userId -> socketId
@@ -156,12 +171,14 @@ export class RoomManager {
     return loaded;
   }
 
-  private getBotDelayMs(speed: BotSpeed = 'normal', isAutoPlayHuman = false): number {
-    // Human-like pacing so players can comfortably follow every card & reaction
-    const effective = isAutoPlayHuman && speed === 'fast' ? 'normal' : speed;
-    if (effective === 'fast') return 1300 + Math.floor(Math.random() * 600);
-    if (effective === 'slow') return 3800 + Math.floor(Math.random() * 1400);
-    return 2400 + Math.floor(Math.random() * 1200);
+  private getBotDelayMs(rules: HouseRules, isAutoPlayHuman = false): number {
+    // Human-like pacing with ±15% natural jitter
+    const fallbackSec = rules.botSpeed === 'fast' ? 1.5 : rules.botSpeed === 'slow' ? 4.5 : 3.0;
+    const rawSec = rules.botDelaySeconds ?? fallbackSec;
+    const clampedSec = isAutoPlayHuman ? Math.max(1.5, rawSec) : rawSec;
+    const baseMs = clampedSec * 1000;
+    const jitter = baseMs * (0.85 + Math.random() * 0.3);
+    return Math.max(450, Math.round(jitter));
   }
 
   private async handleRoundFinished(room: RoomState): Promise<void> {
@@ -305,7 +322,7 @@ export class RoomManager {
     // Bot turn scheduler
     if (currentPlayer && (currentPlayer.isBot || currentPlayer.botControlled)) {
       const isAutoPlayHuman = !currentPlayer.isBot && currentPlayer.botControlled;
-      const delay = this.getBotDelayMs(room.rules.botSpeed, isAutoPlayHuman);
+      const delay = this.getBotDelayMs(room.rules, isAutoPlayHuman);
       const botTimer = setTimeout(() => {
         void this.executeBotTurn(room.code, expectedSeq);
       }, delay);
@@ -510,9 +527,17 @@ export class RoomManager {
     rulesPatch?: Partial<HouseRules>,
     isPublic = true,
     rawName?: string,
+    rawPassword?: string,
   ): Promise<string> {
     const user = this.socketToUser.get(socket.id);
     if (!user) throw new Error('Unauthorized');
+
+    if (isPublic) {
+      const publicRooms = await this.listPublicRooms();
+      if (publicRooms.length >= config.maxPublicRooms) {
+        throw new Error('MAX_PUBLIC_ROOMS_REACHED');
+      }
+    }
 
     // Leave any previous room first
     await this.leaveCurrentRoom(socket);
@@ -522,13 +547,12 @@ export class RoomManager {
       code = generateRoomCode();
     }
 
-    const rules: HouseRules = {
-      ...DEFAULT_HOUSE_RULES,
-      ...rulesPatch,
-    };
+    const rules = clampRules(rulesPatch ?? {}, DEFAULT_HOUSE_RULES);
 
     const trimmedName = rawName?.trim().slice(0, 32);
     const roomName = trimmedName || `${user.displayName}'s Table`;
+    const cleanedPw = rawPassword?.trim().slice(0, 16);
+    const passwordHash = cleanedPw && cleanedPw.length >= 4 ? hashRoomPassword(cleanedPw) : null;
 
     const hostSeat: PlayerSeat = {
       id: user.id,
@@ -537,6 +561,7 @@ export class RoomManager {
       cardBack: user.cardBack ?? 'classic',
       isBot: false,
       isHost: true,
+      ready: true,
       connected: true,
       botControlled: false,
       hand: [],
@@ -549,6 +574,7 @@ export class RoomManager {
       code,
       name: roomName,
       isPublic,
+      passwordHash,
       status: 'lobby',
       rules,
       players: [hostSeat],
@@ -624,12 +650,42 @@ export class RoomManager {
     const { user, room } = this.requireContext(socket);
     this.requireHost(room, user.id);
     if (room.status !== 'lobby') throw new Error('Can only change visibility in lobby');
+    if (isPublic && !room.isPublic) {
+      const publicRooms = await this.listPublicRooms();
+      if (publicRooms.length >= config.maxPublicRooms) {
+        throw new Error('MAX_PUBLIC_ROOMS_REACHED');
+      }
+    }
     room.isPublic = isPublic;
     if (isPublic) {
       await addPublicRoom(room.code);
     } else {
       await removePublicRoom(room.code);
     }
+    await this.persistAndBroadcast(room);
+  }
+
+  async updatePassword(socket: IOSocket, rawPassword: string): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'lobby') throw new Error('Can only change password in lobby');
+    const cleaned = rawPassword.trim().slice(0, 16);
+    if (!cleaned) {
+      room.passwordHash = null;
+    } else if (cleaned.length < 4) {
+      throw new Error('PASSWORD_TOO_SHORT');
+    } else {
+      room.passwordHash = hashRoomPassword(cleaned);
+    }
+    await this.persistAndBroadcast(room);
+  }
+
+  async toggleReady(socket: IOSocket): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    if (room.status !== 'lobby') throw new Error('Can only toggle ready in lobby');
+    const seat = room.players.find((p) => p.id === user.id);
+    if (!seat || seat.isHost || seat.isBot) return;
+    seat.ready = !seat.ready;
     await this.persistAndBroadcast(room);
   }
 
@@ -648,6 +704,7 @@ export class RoomManager {
         code: room.code,
         name: room.name || `UNO #${room.code}`,
         status: room.status,
+        hasPassword: Boolean(room.passwordHash),
         hostName: host.displayName,
         hostAvatar: host.avatar,
         playerCount: room.players.length,
@@ -665,7 +722,7 @@ export class RoomManager {
     });
   }
 
-  async joinRoom(socket: IOSocket, rawCode: string): Promise<string> {
+  async joinRoom(socket: IOSocket, rawCode: string, rawPassword?: string): Promise<string> {
     const user = this.socketToUser.get(socket.id);
     if (!user) throw new Error('Unauthorized');
 
@@ -710,6 +767,14 @@ export class RoomManager {
       return code;
     }
 
+    if (room.passwordHash) {
+      const candidate = rawPassword?.trim() ?? '';
+      if (!candidate) throw new Error('PASSWORD_REQUIRED');
+      if (!verifyRoomPassword(candidate, room.passwordHash)) {
+        throw new Error('WRONG_PASSWORD');
+      }
+    }
+
     if (room.status === 'lobby') {
       if (room.players.length >= 8) {
         throw new Error('ROOM_FULL');
@@ -721,6 +786,7 @@ export class RoomManager {
         cardBack: user.cardBack ?? 'classic',
         isBot: false,
         isHost: false,
+        ready: false,
         connected: true,
         botControlled: false,
         hand: [],
@@ -904,7 +970,7 @@ export class RoomManager {
     this.requireHost(room, user.id);
     if (room.status !== 'lobby') throw new Error('Can only change rules in lobby');
 
-    room.rules = { ...room.rules, ...patch };
+    room.rules = clampRules(patch, room.rules);
     await this.persistAndBroadcast(room);
   }
 
@@ -979,10 +1045,19 @@ export class RoomManager {
     await this.persistAndBroadcast(room);
   }
 
-  async startGame(socket: IOSocket): Promise<void> {
+  async startGame(socket: IOSocket, force = false): Promise<void> {
     const { user, room } = this.requireContext(socket);
     this.requireHost(room, user.id);
     if (room.players.length < 2) throw new Error('NEED_TWO_PLAYERS');
+
+    const unready = room.players.filter((p) => !p.isBot && !p.isHost && !p.ready);
+    if (unready.length > 0 && !force) {
+      throw new Error('PLAYERS_NOT_READY');
+    }
+
+    for (const s of room.spectators) {
+      s.cheeredPlayerId = null;
+    }
 
     const res = startNewGame(room.players, room.rules);
     room.players = res.players;
@@ -1032,6 +1107,10 @@ export class RoomManager {
       room.roundNumber = (room.roundNumber ?? 1) + 1;
     }
 
+    for (const s of room.spectators) {
+      s.cheeredPlayerId = null;
+    }
+
     const res = startNewGame(room.players, room.rules);
     room.players = res.players;
     room.game = res.game;
@@ -1060,10 +1139,14 @@ export class RoomManager {
     for (const p of room.players) {
       p.hand = [];
       p.calledUno = false;
+      p.ready = Boolean(p.isHost || p.isBot);
       p.eliminated = false;
       p.botControlled = false;
       p.score = 0;
       p.team = undefined;
+    }
+    for (const s of room.spectators) {
+      s.cheeredPlayerId = null;
     }
     await this.persistAndBroadcast(room);
   }
@@ -1083,8 +1166,12 @@ export class RoomManager {
     for (const p of room.players) {
       p.hand = [];
       p.calledUno = false;
+      p.ready = Boolean(p.isHost || p.isBot);
       p.eliminated = false;
       p.botControlled = false;
+    }
+    for (const s of room.spectators) {
+      s.cheeredPlayerId = null;
     }
     this.pushLog(room, makeLog('game_ended_by_host', { player: user.displayName }));
     await this.persistAndBroadcast(room);
@@ -1147,6 +1234,18 @@ export class RoomManager {
     if (!spec) throw new Error('Not a spectator');
     spec.wantsToJoinNext = wantsToJoin;
     await this.persistAndBroadcast(room);
+  }
+
+  async cheerPlayer(socket: IOSocket, targetPlayerId: string | null): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    const spec = room.spectators.find((s) => s.id === user.id);
+    if (!spec) throw new Error('Only spectators can cheer');
+    if (targetPlayerId !== null && !room.players.some((p) => p.id === targetPlayerId && !p.eliminated)) {
+      throw new Error('Target player not found');
+    }
+    spec.cheeredPlayerId = targetPlayerId;
+    await this.persistAndBroadcast(room, targetPlayerId ? 'emote' : undefined);
   }
 
   async togglePause(socket: IOSocket): Promise<void> {

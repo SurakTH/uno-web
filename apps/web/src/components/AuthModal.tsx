@@ -19,6 +19,7 @@ const CARD_BACK_SKINS: Array<{ id: CardBackSkin; labelKey: string }> = [
 interface AuthModalProps {
   open: boolean;
   user: AuthUser | null;
+  allowAvatarUpload?: boolean;
   onClose: () => void;
   onUpdateProfile: (payload: {
     displayName?: string;
@@ -39,6 +40,7 @@ interface AuthModalProps {
 export function AuthModal({
   open,
   user,
+  allowAvatarUpload = true,
   onClose,
   onUpdateProfile,
   onLogin,
@@ -85,6 +87,7 @@ export function AuthModal({
     if (msg === 'USERNAME_TAKEN') return t('errUsernameTaken');
     if (msg === 'INVALID_CREDENTIALS') return t('errInvalidCreds');
     if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') return t('errAccountForAvatar');
+    if (msg === 'AVATAR_UPLOAD_DISABLED') return t('avatarUploadDisabledNotice');
     if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
     return msg;
   };
@@ -277,22 +280,31 @@ export function AuthModal({
                   {t('avatarLabel')}
                 </label>
                 {user && !user.isGuest ? (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handlePhotoSelect}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex items-center gap-1 rounded-lg border border-[#28d4f0]/60 bg-[#28d4f0]/15 px-2.5 py-1 text-[11px] font-bold text-[#28d4f0]"
-                    >
-                      <Camera className="h-3 w-3" />
-                      <span>{t('uploadPhotoBtn')}</span>
-                    </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {allowAvatarUpload ? (
+                      <>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handlePhotoSelect}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="flex items-center gap-1 rounded-lg border border-[#28d4f0]/60 bg-[#28d4f0]/15 px-2.5 py-1 text-[11px] font-bold text-[#28d4f0]"
+                        >
+                          <Camera className="h-3 w-3" />
+                          <span>{t('uploadPhotoBtn')}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <span className="flex items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                        <Lock className="h-3 w-3" />
+                        <span>{t('avatarUploadDisabledNotice')}</span>
+                      </span>
+                    )}
                     {isCustomAvatar(avatar) && (
                       <button
                         type="button"

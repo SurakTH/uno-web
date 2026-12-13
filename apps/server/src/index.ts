@@ -32,6 +32,14 @@ app.get('/api/health', async (_req, res) => {
   res.json({ status: 'ok', redis: 'ok' });
 });
 
+app.get('/api/config', (_req, res) => {
+  res.json({
+    allowAvatarUpload: config.allowAvatarUpload,
+    allowGuestPlay: config.allowGuestPlay,
+    maxPublicRooms: config.maxPublicRooms,
+  });
+});
+
 app.get('/api/rooms', async (_req, res) => {
   try {
     const rooms = await roomManager.listPublicRooms();

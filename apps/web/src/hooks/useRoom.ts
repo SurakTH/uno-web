@@ -116,8 +116,10 @@ export function useRoom(token: string | null) {
   }, []);
 
   const createRoom = useCallback(
-    (rules?: Partial<HouseRules>, isPublic = true, name?: string) =>
-      emitAsync<{ code: string }>((s, cb) => s.emit('room:create', { rules, isPublic, name }, cb)),
+    (rules?: Partial<HouseRules>, isPublic = true, name?: string, password?: string) =>
+      emitAsync<{ code: string }>((s, cb) =>
+        s.emit('room:create', { rules, isPublic, name, password }, cb),
+      ),
     [emitAsync],
   );
 
@@ -127,8 +129,8 @@ export function useRoom(token: string | null) {
   );
 
   const joinRoom = useCallback(
-    (code: string) =>
-      emitAsync<{ code: string }>((s, cb) => s.emit('room:join', { code }, cb)),
+    (code: string, password?: string) =>
+      emitAsync<{ code: string }>((s, cb) => s.emit('room:join', { code, password }, cb)),
     [emitAsync],
   );
 
@@ -187,7 +189,18 @@ export function useRoom(token: string | null) {
   );
 
   const startGame = useCallback(
-    () => emitAsync((s, cb) => s.emit('room:start', cb)),
+    (force = false) => emitAsync((s, cb) => s.emit('room:start', { force }, cb)),
+    [emitAsync],
+  );
+
+  const toggleReady = useCallback(
+    () => emitAsync((s, cb) => s.emit('room:toggle_ready', cb)),
+    [emitAsync],
+  );
+
+  const updatePassword = useCallback(
+    (password: string) =>
+      emitAsync((s, cb) => s.emit('room:update_password', { password }, cb)),
     [emitAsync],
   );
 
@@ -225,6 +238,12 @@ export function useRoom(token: string | null) {
   const toggleSpectatorQueue = useCallback(
     (wantsToJoin: boolean) =>
       emitAsync((s, cb) => s.emit('spectator:queue_next', { wantsToJoin }, cb)),
+    [emitAsync],
+  );
+
+  const cheerPlayer = useCallback(
+    (targetPlayerId: string | null) =>
+      emitAsync((s, cb) => s.emit('spectator:cheer', { targetPlayerId }, cb)),
     [emitAsync],
   );
 
@@ -334,6 +353,8 @@ export function useRoom(token: string | null) {
     updateBotDifficulty,
     removePlayer,
     startGame,
+    toggleReady,
+    updatePassword,
     rematch,
     returnLobby,
     togglePause,
@@ -341,6 +362,7 @@ export function useRoom(token: string | null) {
     closeRoom,
     kickMidGame,
     toggleSpectatorQueue,
+    cheerPlayer,
     playCard,
     playCards,
     jumpIn,
