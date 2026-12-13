@@ -1,12 +1,53 @@
+<div align="center">
+
 # 🃏 UNO Tabletop — Pro Party Edition
 
-> เว็บเกม **UNO** แบบเรียลไทม์ระดับปาร์ตี้สำหรับเล่นกับเพื่อนและบอท (2–8 คน) พัฒนาด้วย **React 19 + TypeScript + Socket.IO + Redis AOF + Docker Compose** พร้อมโหมด **UNO No Mercy**, **Chaos Mode**, **ทีม 2v2**, **ระบบบัญชี + อัปโหลดรูปโปรไฟล์**, **เหรียญตรา**, และ **Web Audio BGM/SFX**
+**เว็บเกม UNO ออนไลน์แบบเรียลไทม์ระดับปาร์ตี้สำหรับเล่นกับเพื่อนและบอท (2–8 คน)**  
+พัฒนาด้วย **React 19 + TypeScript + Socket.IO + Redis AOF + Docker Compose**  
+รองรับโหมด **UNO No Mercy**, **Chaos Mode**, **ทีม 2v2**, **อัปโหลดรูปโปรไฟล์**, **เหรียญตรา**, **BGM 3 สไตล์**, และ **Responsive บนมือถือ**
 
 [![Docker Compose](https://img.shields.io/badge/Docker%20Compose-Ready-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](./tsconfig.base.json)
 [![Node.js](https://img.shields.io/badge/Node.js-22%20Alpine-339933?logo=node.js&logoColor=white)](./Dockerfile.server)
 [![Redis](https://img.shields.io/badge/Redis-7%20AOF-DC382D?logo=redis&logoColor=white)](./docker-compose.yml)
-[![License](https://img.shields.io/badge/Bilingual-TH%20%2F%20EN-ffbe3d)](#)
+[![Bilingual](https://img.shields.io/badge/Language-TH%20%2F%20EN-ffbe3d)](#)
+
+<br />
+
+<img src="./docs/images/gameplay-arena.png" alt="UNO Tabletop Gameplay Arena" width="100%" />
+
+</div>
+
+---
+
+## 📸 ตัวอย่างหน้าจอ (Screenshots Gallery)
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>🏠 หน้าแรก (Clean Play Hub)</strong><br />
+      <sub>เล่นด่วน 1 คลิก, สร้าง/เข้าร่วมห้อง, ห้องสาธารณะ, อันดับ และบัญชี</sub><br /><br />
+      <img src="./docs/images/home-hub.png" alt="Home Hub" width="100%" />
+    </td>
+    <td align="center" width="50%">
+      <strong>🎛️ ห้องล็อบบี้ &amp; กติกา Custom</strong><br />
+      <sub>ตั้งค่าไพ่เริ่มต้น, ความเร็วบอท, เวลาต่อตาแบบตัวเลข, Ready Check &amp; รหัสห้อง</sub><br /><br />
+      <img src="./docs/images/lobby-setup.png" alt="Lobby Setup" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>👤 บัญชี เหรียญตรา &amp; สกิน</strong><br />
+      <sub>อัปโหลดรูปโปรไฟล์ตัวเอง, 5 ลายหลังไพ่, 3 ธีมสนาม, 8 เหรียญตรา &amp; ประวัติ</sub><br /><br />
+      <img src="./docs/images/account-hub.png" alt="Account Hub" width="100%" />
+    </td>
+    <td align="center" width="50%">
+      <strong>📱 เล่นลื่นบนมือถือ (Mobile PWA)</strong><br />
+      <sub>แถบคู่แข่งเลื่อนข้าง, กรอบทองบอกเทิร์น, ปุ่มจั่ว/เรียงไพ่ถนัดมือ</sub><br /><br />
+      <img src="./docs/images/mobile-gameplay.png" alt="Mobile Gameplay" width="230" />
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -14,11 +55,11 @@
 
 | หมวดหมู่ | ฟีเจอร์ที่รองรับ |
 | :--- | :--- |
-| **โหมดการเล่น** | Classic UNO, **UNO No Mercy** (`Discard All`, `+6`, `+10`, Escalating Stack, คัดออกที่ 25 ใบ), **Chaos Mode** (5 เหตุการณ์ป่วนโต๊ะทุก 6 เทิร์น), **โหมดทีม 2v2** (เห็นไพ่เพื่อนร่วมทีม), **Play to 200 / 500** |
-| **House Rules & บอท** | ปรับไพ่เริ่มต้น (`5 / 7 / 10` ใบ), Smart Combo (ลงเลขซ้ำรวดเดียว), Jump-In (แทรกนอกเทิร์น), Stack `+2 / +4`, กฎ `7-0` สลับมือ, Draw Until Playable, บอท 3 ระดับ (`Easy / Medium / Hard`) + ความเร็วแบบมนุษย์ (`Slow / Normal / Fast`) |
-| **การควบคุมของหัวห้อง** | **Host Pause** (หยุดเวลาเทิร์น & บอท), **จบเกมกลับล็อบบี้** (`room:end_game`), **ปิดห้องถาวร** (`room:close`), **เตะผู้เล่นกลางเกม** (บอทรับช่วงต่อทันที), ย้ายสิทธิ์หัวห้อง, สลับที่นั่ง, ล็อกห้องสาธารณะ/ส่วนตัว |
-| **บัญชี & โปรไฟล์** | เล่นทันทีแบบ **Guest** หรือสมัครสมาชิกเพื่อ **อัปโหลดรูปโปรไฟล์ของตัวเอง** (ครอป/บีบอัด WebP อัตโนมัติ), **ย้ายเครื่องกลางเกม** (Cross-Device Seat Takeover), **Auto-Resume**, 5 ลายหลังไพ่, 8 เหรียญตราถาวร, ประวัติ 10 ตาล่าสุด, Top 10 Leaderboard |
-| **บรรยากาศ & ปาร์ตี้** | เสียงเอฟเฟกต์ + **3 สไตล์ BGM** (`Lo-Fi`, `Arcade`, `Night Lounge`), **Party Soundboard** (`Airhorn 🎺`, `Rimshot 🥁`, `Applause 👏`, `Dramatic 😱`), **Quick Taunts** บอลลูนคำพูด, รางวัล MVP จบตา, การ์ดแชร์ผลชนะ **PNG**, ธีมสนาม 3 แบบ (`Neon`, `Emerald`, `Midnight`), โหมดตาบอดสี (`R/B/G/Y`) |
+| **โหมดการเล่น** | Classic UNO, **UNO No Mercy** (`Discard All`, `+6`, `+10`, Escalating Stack, คัดออกที่ 25 ใบ), **Chaos Mode** (5 เหตุการณ์ป่วนโต๊ะทุก 6 เทิร์น), **โหมดทีม 2v2** (เห็นไพ่เพื่อนร่วมทีม), **Play to 200 / 500** (หรือกำหนดแต้มเอง `50–2000`) |
+| **House Rules & บอท** | ปรับไพ่เริ่มต้น (`2–12` ใบ), ความเร็วบอท (`0.5–10s`), เวลาต่อตา (`0` หรือ `5–180s`), Smart Combo (ลงเลขซ้ำรวดเดียว), Jump-In (แทรกนอกเทิร์น), Stack `+2 / +4`, กฎ `7-0` สลับมือ, Draw Until Playable, บอท 3 ระดับ (`Easy / Medium / Hard`) |
+| **การควบคุมของหัวห้อง** | **Ready Check** (กดย้ำ 3 รอบเพื่อบังคับเริ่ม), **Host Pause** (หยุดเวลาเทิร์น & บอท), **จบเกมกลับล็อบบี้**, **ปิดห้องถาวร**, **เตะผู้เล่นกลางเกม** (บอทรับช่วงต่อทันที), ย้ายสิทธิ์หัวห้อง, สลับที่นั่ง, รหัสผ่านห้องเสริม |
+| **บัญชี & โปรไฟล์** | เล่นทันทีแบบ **Guest** หรือสมัครสมาชิกเพื่อ **อัปโหลดรูปโปรไฟล์ของตัวเอง** (ครอป/บีบอัด WebP อัตโนมัติ, ควบคุมได้ผ่าน `.env`), **ย้ายเครื่องกลางเกม**, **Auto-Resume**, 5 ลายหลังไพ่, 8 เหรียญตราถาวร, ประวัติ 10 ตาล่าสุด, Top 10 Leaderboard |
+| **บรรยากาศ & ปาร์ตี้** | เสียงเอฟเฟกต์ + **3 สไตล์ BGM** (`Lo-Fi`, `Arcade`, `Night Lounge`), **Party Soundboard** (`Airhorn 🎺`, `Rimshot 🥁`, `Applause 👏`, `Dramatic 😱`), **Quick Taunts** บอลลูนคำพูด, **Spectator Live Cheer**, รางวัล MVP จบตา, การ์ดแชร์ผลชนะ **PNG**, ธีมสนาม 3 แบบ (`Neon`, `Emerald`, `Midnight`), โหมดตาบอดสี (`R/B/G/Y`) |
 | **UX & มือถือ** | รองรับมือถือแนวตั้ง/แนวนอน + PWA Installable, QR Code ชวนเพื่อน, แถบเรืองแสง 4 ด้านบอกเทิร์น, คู่มือไพ่พิเศษ, ประวัติไพ่ 8 ใบล่าสุด, แอนิเมชันสับกองไพ่, สลับภาษา **ไทย / English** |
 
 ---
@@ -96,7 +137,7 @@ uno-web/
 ├── apps/
 │   ├── server/          # Express REST API, Socket.IO RoomManager & Redis Persistence
 │   └── web/             # React 19 UI, Web Audio Engine, Canvas Avatar/Victory Card, i18n
-├── docs/                # เอกสารทางเทคนิคฉบับเต็ม
+├── docs/                # เอกสารทางเทคนิค + ภาพหน้าจอ (docs/images/)
 ├── docker-compose.yml   # Redis AOF + Server + Nginx Stack
 ├── Dockerfile.server
 ├── Dockerfile.web
