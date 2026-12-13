@@ -81,6 +81,21 @@ export async function listPublicRoomCodes(): Promise<string[]> {
   return redis.smembers(KEYS.publicRooms);
 }
 
+export async function listAllRoomCodes(): Promise<string[]> {
+  const codes = new Set<string>();
+  let cursor = '0';
+  do {
+    const [nextCursor, keys] = await redis.scan(cursor, 'MATCH', 'uno:room:*', 'COUNT', 100);
+    cursor = nextCursor;
+    for (const k of keys) {
+      if (k.startsWith('uno:room:')) {
+        codes.add(k.slice('uno:room:'.length));
+      }
+    }
+  } while (cursor !== '0');
+  return Array.from(codes);
+}
+
 export async function saveAccount(account: StoredAccount): Promise<void> {
   const pipeline = redis.pipeline();
   pipeline.set(KEYS.userByName(account.username), account.id);

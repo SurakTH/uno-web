@@ -238,6 +238,7 @@ export interface RoomState {
   kickedIds?: string[];
   chat: ChatMessage[];
   eventLog: GameLogEntry[];
+  emptySince?: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -250,10 +251,12 @@ export interface PublicRoomSummary {
   hostName: string;
   hostAvatar: string;
   playerCount: number;
+  onlineCount: number;
   maxPlayers: number;
   spectatorCount: number;
   rules: HouseRules;
   createdAt: number;
+  updatedAt: number;
 }
 
 export interface SanitizedPlayerSeat {
@@ -341,6 +344,7 @@ export interface AuthUser {
   avatar: string;
   cardBack?: CardBackSkin;
   isGuest: boolean;
+  isAdmin?: boolean;
   stats?: UserStats;
 }
 

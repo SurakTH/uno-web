@@ -20,7 +20,25 @@ docker compose down
 
 ---
 
-## 2. Exposing Over HTTPS (Recommended for Public Play & PWA)
+## 2. Environment Variables & Room Auto-Cleanup (`.env`)
+
+Configure server behavior in `.env` (copied from `.env.example`):
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `WEB_PORT` | `8080` | External port exposed by Nginx |
+| `DISCONNECT_GRACE_MS` | `15000` | Wait time (ms) before bot takes over a disconnected seat |
+| `ALLOW_AVATAR_UPLOAD` | `true` | Allow new custom photo uploads (`false` preserves existing photos) |
+| `ALLOW_GUEST_PLAY` | `true` | Allow guest sessions (`false` requires member login) |
+| `MAX_PUBLIC_ROOMS` | `50` | Maximum concurrent public rooms |
+| `EMPTY_LOBBY_TTL_SECONDS` | `30` | Auto-delete empty lobbies after N seconds with 0 online humans |
+| `EMPTY_GAME_TTL_SECONDS` | `180` | Auto-delete empty active/finished games after N seconds with 0 online humans (hidden from public list immediately) |
+| `IDLE_ROOM_TTL_SECONDS` | `1800` | Hard inactivity timeout (seconds) for any room |
+| `ADMIN_USERNAMES` | *(empty)* | Comma-separated member usernames granted Admin room-cleanup & force-close UI controls |
+
+---
+
+## 3. Exposing Over HTTPS (Recommended for Public Play & PWA)
 
 For mobile PWA installation and secure WebSocket (`wss://`) over the internet, place a TLS-terminating reverse proxy in front of `localhost:8080`:
 

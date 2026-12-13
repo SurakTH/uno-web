@@ -45,6 +45,7 @@ import {
   appendMatchHistory,
   deleteRoom,
   getUserActiveRoom,
+  listAllRoomCodes,
   listPublicRoomCodes,
   loadRoom,
   recordGameResult,
@@ -136,8 +137,224 @@ export class RoomManager {
   private lastTauntAt = new Map<string, number>(); // socketId -> ms
   private lastSoundboardAt = new Map<string, number>(); // socketId -> ms
   private lastNudgeAt = new Map<string, number>(); // "${roomCode}:${targetPlayerId}" -> ms
+  private reaperTimer: NodeJS.Timeout | null = null;
+  private startupSweepTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly io: IOServer) {}
+
+  startReaper(): void {
+    this.stopReaper();
+    this.startupSweepTimer = setTimeout(() => {
+      void this.sweepRooms(false).catch((err) => {
+        console.error('[Reaper] startup sweep error:', err);
+      });
+    }, 5000);
+    this.reaperTimer = setInterval(() => {
+      void this.sweepRooms(false).catch((err) => {
+        console.error('[Reaper] sweep error:', err);
+      });
+    }, 15_000);
+  }
+
+  stopReaper(): void {
+    if (this.startupSweepTimer) {
+      clearTimeout(this.startupSweepTimer);
+      this.startupSweepTimer = null;
+    }
+    if (this.reaperTimer) {
+      clearInterval(this.reaperTimer);
+      this.reaperTimer = null;
+    }
+  }
+
+  private isUserConnectedInRoom(userId: string, roomCode: string): boolean {
+    const sid = this.activeSockets.get(userId);
+    return Boolean(sid && this.socketToRoom.get(sid) === roomCode);
+  }
+
+  private getLiveOnlineHumanCount(room: RoomState): number {
+    return room.players.filter((p) => !p.isBot && this.isUserConnectedInRoom(p.id, room.code)).length;
+  }
+
+  private getLiveSpectatorCount(room: RoomState): number {
+    return room.spectators.filter((s) => this.isUserConnectedInRoom(s.id, room.code)).length;
+  }
+
+  private reconcileRoomPresence(room: RoomState, fallbackEmptyTs?: number): boolean {
+    let changed = false;
+    for (const p of room.players) {
+      if (!p.isBot) {
+        const live = this.isUserConnectedInRoom(p.id, room.code);
+        if (p.connected !== live) {
+          p.connected = live;
+          changed = true;
+        }
+      }
+    }
+    const beforeSpecs = room.spectators.length;
+    room.spectators = room.spectators.filter((s) => this.isUserConnectedInRoom(s.id, room.code));
+    if (room.spectators.length !== beforeSpecs) {
+      changed = true;
+    }
+
+    const onlineHumans = this.getLiveOnlineHumanCount(room);
+    const liveSpecs = room.spectators.length;
+    if (onlineHumans === 0 && liveSpecs === 0) {
+      if (!room.emptySince) {
+        room.emptySince = fallbackEmptyTs ?? Date.now();
+        changed = true;
+      }
+    } else if (room.emptySince) {
+      room.emptySince = null;
+      changed = true;
+    }
+    return changed;
+  }
+
+  private async forceDestroyRoom(
+    room: RoomState,
+    reason: 'HOST_CLOSED' | 'ADMIN_CLOSED' | 'ROOM_EXPIRED' = 'ROOM_EXPIRED',
+  ): Promise<void> {
+    this.clearGameTimers(room.code);
+    const socketsInRoom = await this.io.in(room.code).fetchSockets();
+    for (const sock of socketsInRoom) {
+      sock.emit('room:closed', { reason });
+      this.socketToRoom.delete(sock.id);
+      await sock.leave(room.code);
+    }
+
+    const idsToClear = [
+      ...room.players.filter((p) => !p.isBot).map((p) => p.id),
+      ...room.spectators.map((s) => s.id),
+    ];
+    await Promise.all(
+      idsToClear.map(async (uid) => {
+        const cur = await getUserActiveRoom(uid);
+        if (cur === room.code) {
+          await setUserActiveRoom(uid, null);
+        }
+      }),
+    );
+
+    this.rooms.delete(room.code);
+    await deleteRoom(room.code);
+  }
+
+  private async cleanupUserPreviousRoom(
+    socket: IOSocket,
+    user: AuthUser,
+    excludeCode?: string,
+  ): Promise<void> {
+    const socketCode = this.socketToRoom.get(socket.id);
+    const savedCode = await getUserActiveRoom(user.id);
+
+    if (socketCode && socketCode !== excludeCode) {
+      await this.leaveCurrentRoom(socket);
+    }
+
+    if (savedCode && savedCode !== excludeCode && savedCode !== socketCode) {
+      const oldRoom = await this.getOrLoadRoom(savedCode);
+      if (!oldRoom) {
+        await setUserActiveRoom(user.id, null);
+        return;
+      }
+
+      const specIdx = oldRoom.spectators.findIndex((s) => s.id === user.id);
+      if (specIdx !== -1) {
+        oldRoom.spectators.splice(specIdx, 1);
+      }
+
+      const seatIdx = oldRoom.players.findIndex((p) => p.id === user.id);
+      if (seatIdx !== -1) {
+        if (oldRoom.status === 'lobby') {
+          const wasHost = oldRoom.players[seatIdx].isHost;
+          oldRoom.players.splice(seatIdx, 1);
+          const humansLeft = oldRoom.players.filter((p) => !p.isBot);
+          if (wasHost && humansLeft.length > 0) {
+            humansLeft[0].isHost = true;
+          }
+        } else {
+          const seat = oldRoom.players[seatIdx];
+          seat.connected = false;
+          seat.botControlled = true;
+          const otherLiveHumans = oldRoom.players.filter(
+            (p) => !p.isBot && p.id !== user.id && this.isUserConnectedInRoom(p.id, oldRoom.code),
+          );
+          if (seat.isHost && otherLiveHumans.length > 0) {
+            seat.isHost = false;
+            otherLiveHumans[0].isHost = true;
+          }
+        }
+      }
+
+      await setUserActiveRoom(user.id, null);
+      this.reconcileRoomPresence(oldRoom);
+
+      if (this.getLiveOnlineHumanCount(oldRoom) === 0 && oldRoom.spectators.length === 0) {
+        await this.forceDestroyRoom(oldRoom, 'ROOM_EXPIRED');
+      } else {
+        await this.persistAndBroadcast(oldRoom);
+        if (oldRoom.status === 'playing') {
+          this.scheduleTurnAndBots(oldRoom);
+        }
+      }
+    }
+  }
+
+  async sweepRooms(forceEmpty = false): Promise<number> {
+    const [pubCodes, allCodes] = await Promise.all([listPublicRoomCodes(), listAllRoomCodes()]);
+    const uniqueCodes = new Set<string>([...this.rooms.keys(), ...pubCodes, ...allCodes]);
+    let removed = 0;
+    const now = Date.now();
+
+    for (const code of uniqueCodes) {
+      const room = await this.getOrLoadRoom(code);
+      if (!room) {
+        await removePublicRoom(code);
+        continue;
+      }
+
+      const changed = this.reconcileRoomPresence(room, room.updatedAt || room.createdAt || now);
+      const onlineHumans = this.getLiveOnlineHumanCount(room);
+      const liveSpecs = room.spectators.length;
+      const emptyAgeMs = room.emptySince ? now - room.emptySince : 0;
+
+      const idleExpired = now - (room.updatedAt || room.createdAt || now) >= config.idleRoomTtlSeconds * 1000;
+      const lobbyEmptyExpired =
+        room.status === 'lobby' &&
+        onlineHumans === 0 &&
+        (forceEmpty || emptyAgeMs >= config.emptyLobbyTtlSeconds * 1000);
+      const gameEmptyExpired =
+        room.status !== 'lobby' &&
+        onlineHumans === 0 &&
+        liveSpecs === 0 &&
+        (forceEmpty || emptyAgeMs >= config.emptyGameTtlSeconds * 1000);
+
+      if (idleExpired || lobbyEmptyExpired || gameEmptyExpired) {
+        await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
+        removed++;
+      } else if (changed) {
+        await saveRoom(room);
+      }
+    }
+
+    return removed;
+  }
+
+  async adminCloseRoom(rawCode: string): Promise<boolean> {
+    const code = rawCode.trim().toUpperCase();
+    const room = await this.getOrLoadRoom(code);
+    if (!room) {
+      await deleteRoom(code);
+      return false;
+    }
+    await this.forceDestroyRoom(room, 'ADMIN_CLOSED');
+    return true;
+  }
+
+  async adminSweepEmptyRooms(): Promise<number> {
+    return this.sweepRooms(true);
+  }
 
   registerSocket(socket: IOSocket, user: AuthUser): void {
     const prevSocketId = this.activeSockets.get(user.id);
@@ -554,8 +771,8 @@ export class RoomManager {
       }
     }
 
-    // Leave any previous room first
-    await this.leaveCurrentRoom(socket);
+    // Enforce 1-room-per-user: clean up any previous room before creating a new one
+    await this.cleanupUserPreviousRoom(socket, user);
 
     let code = generateRoomCode();
     while (await this.getOrLoadRoom(code)) {
@@ -732,7 +949,7 @@ export class RoomManager {
     await this.persistAndBroadcast(room);
   }
 
-  async listPublicRooms(): Promise<PublicRoomSummary[]> {
+  async listPublicRooms(includeEmpty = false): Promise<PublicRoomSummary[]> {
     const codes = await listPublicRoomCodes();
     const summaries: PublicRoomSummary[] = [];
     for (const code of codes) {
@@ -743,6 +960,13 @@ export class RoomManager {
       }
       const host = room.players.find((p) => p.isHost) ?? room.players[0];
       if (!host) continue;
+
+      this.reconcileRoomPresence(room, room.updatedAt || room.createdAt || Date.now());
+      const onlineCount = this.getLiveOnlineHumanCount(room);
+      if (!includeEmpty && onlineCount === 0) {
+        continue;
+      }
+
       summaries.push({
         code: room.code,
         name: room.name || `UNO #${room.code}`,
@@ -751,17 +975,22 @@ export class RoomManager {
         hostName: host.displayName,
         hostAvatar: host.avatar,
         playerCount: room.players.length,
+        onlineCount,
         maxPlayers: 8,
         spectatorCount: room.spectators.length,
         rules: room.rules,
         createdAt: room.createdAt,
+        updatedAt: room.updatedAt || room.createdAt,
       });
     }
     return summaries.sort((a, b) => {
       if (a.status !== b.status) {
         return a.status === 'lobby' ? -1 : 1;
       }
-      return b.createdAt - a.createdAt;
+      if (a.onlineCount !== b.onlineCount) {
+        return b.onlineCount - a.onlineCount;
+      }
+      return b.updatedAt - a.updatedAt;
     });
   }
 
@@ -778,10 +1007,7 @@ export class RoomManager {
     const room = await this.getOrLoadRoom(code);
     if (!room) throw new Error('ROOM_NOT_FOUND');
 
-    const prevRoomCode = this.socketToRoom.get(socket.id);
-    if (prevRoomCode && prevRoomCode !== code) {
-      await this.leaveCurrentRoom(socket);
-    }
+    await this.cleanupUserPreviousRoom(socket, user, code);
 
     if (room.status === 'playing' && room.kickedIds?.includes(user.id)) {
       throw new Error('KICKED_FROM_ROOM');
@@ -908,15 +1134,16 @@ export class RoomManager {
       return;
     }
 
-    // Mid-game leave: mark as botControlled so remaining players aren't soft-locked
+    // Mid-game leave: mark as botControlled, or destroy immediately if no live humans remain
     const seat = room.players[seatIdx];
     seat.connected = false;
     seat.botControlled = true;
-    const humansConnected = room.players.filter((p) => !p.isBot && p.connected);
-    if (humansConnected.length === 0 && room.spectators.length === 0) {
-      // Keep room in Redis so players can resume if they return, just pause timers
-      this.clearGameTimers(room.code);
-      await saveRoom(room);
+    const humansConnected = room.players.filter(
+      (p) => !p.isBot && p.id !== user.id && this.isUserConnectedInRoom(p.id, room.code),
+    );
+    const liveSpecs = room.spectators.filter((s) => this.isUserConnectedInRoom(s.id, room.code));
+    if (humansConnected.length === 0 && liveSpecs.length === 0) {
+      await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
       return;
     }
     if (seat.isHost && humansConnected.length > 0) {
@@ -970,14 +1197,61 @@ export class RoomManager {
     const room = await this.getOrLoadRoom(roomCode);
     if (!room) return;
 
-    const seat = room.players.find((p) => p.id === userId);
-    if (!seat || seat.connected) return;
+    const seatIdx = room.players.findIndex((p) => p.id === userId);
+    if (seatIdx === -1) return;
+    const seat = room.players[seatIdx];
+    if (seat.connected || this.isUserConnectedInRoom(userId, roomCode)) return;
+
+    if (room.status === 'lobby') {
+      const wasHost = seat.isHost;
+      room.players.splice(seatIdx, 1);
+      const curActive = await getUserActiveRoom(userId);
+      if (curActive === roomCode) {
+        await setUserActiveRoom(userId, null);
+      }
+
+      const humansLeft = room.players.filter((p) => !p.isBot);
+      if (humansLeft.length === 0) {
+        await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
+        return;
+      }
+      if (wasHost) {
+        const liveNext = humansLeft.find((h) => this.isUserConnectedInRoom(h.id, roomCode));
+        (liveNext ?? humansLeft[0]).isHost = true;
+      }
+      this.reconcileRoomPresence(room);
+      this.pushLog(room, makeLog('player_left', { player: seat.displayName }));
+      await this.persistAndBroadcast(room);
+      return;
+    }
 
     if (room.status === 'playing') {
       seat.botControlled = true;
+      const liveHumans = room.players.filter(
+        (p) => !p.isBot && this.isUserConnectedInRoom(p.id, roomCode),
+      );
+      const liveSpecs = this.getLiveSpectatorCount(room);
+
+      if (liveHumans.length === 0 && liveSpecs === 0) {
+        this.reconcileRoomPresence(room);
+        this.clearGameTimers(room.code);
+        await saveRoom(room);
+        return;
+      }
+
+      if (seat.isHost && liveHumans.length > 0) {
+        seat.isHost = false;
+        liveHumans[0].isHost = true;
+      }
       this.pushLog(room, makeLog('player_bot_takeover', { player: seat.displayName }));
       await this.persistAndBroadcast(room);
       this.scheduleTurnAndBots(room);
+      return;
+    }
+
+    // Finished room: reconcile emptySince so reaper cleans it up
+    if (this.reconcileRoomPresence(room)) {
+      await saveRoom(room);
     }
   }
 

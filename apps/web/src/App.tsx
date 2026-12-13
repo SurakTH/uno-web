@@ -194,7 +194,13 @@ function UnoAppInner() {
       {!room && closedReason && (
         <div className="mx-auto mt-4 flex max-w-2xl items-center justify-between gap-3 rounded-2xl border-2 border-amber-400/70 bg-[#10131e]/95 px-4 py-3 text-sm font-bold text-amber-200 shadow-xl">
           <span>
-            {closedReason === 'KICKED' ? t('kickedNotice') : t('roomClosedNotice')}
+            {closedReason === 'KICKED'
+              ? t('kickedNotice')
+              : closedReason === 'ADMIN_CLOSED'
+                ? t('adminClosedNotice')
+                : closedReason === 'ROOM_EXPIRED'
+                  ? t('roomExpiredNotice')
+                  : t('roomClosedNotice')}
           </span>
           <button
             type="button"

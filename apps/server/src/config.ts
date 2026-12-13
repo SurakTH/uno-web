@@ -5,9 +5,32 @@ export const config = {
   allowAvatarUpload: (process.env.ALLOW_AVATAR_UPLOAD ?? 'true').toLowerCase() !== 'false',
   allowGuestPlay: (process.env.ALLOW_GUEST_PLAY ?? 'true').toLowerCase() !== 'false',
   maxPublicRooms: Math.max(1, Number.parseInt(process.env.MAX_PUBLIC_ROOMS ?? '50', 10) || 50),
+  emptyLobbyTtlSeconds: Math.max(
+    5,
+    Number.parseInt(process.env.EMPTY_LOBBY_TTL_SECONDS ?? '30', 10) || 30,
+  ),
+  emptyGameTtlSeconds: Math.max(
+    10,
+    Number.parseInt(process.env.EMPTY_GAME_TTL_SECONDS ?? '180', 10) || 180,
+  ),
+  idleRoomTtlSeconds: Math.max(
+    60,
+    Number.parseInt(process.env.IDLE_ROOM_TTL_SECONDS ?? '1800', 10) || 1800,
+  ),
+  adminUsernames: new Set(
+    (process.env.ADMIN_USERNAMES ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  ),
   botMinDelayMs: 800,
   botMaxDelayMs: 1400,
   roomTtlSeconds: 60 * 60 * 24,
   guestSessionTtlSeconds: 60 * 60 * 24 * 7,
   accountSessionTtlSeconds: 60 * 60 * 24 * 30,
 };
+
+export function isAdminUsername(username: string | null | undefined): boolean {
+  if (!username) return false;
+  return config.adminUsernames.has(username.trim().toLowerCase());
+}

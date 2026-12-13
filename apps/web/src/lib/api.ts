@@ -84,4 +84,12 @@ export const configApi = {
 export const roomsApi = {
   listPublic: () => request<{ rooms: PublicRoomSummary[] }>('/api/rooms'),
   leaderboard: () => request<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard'),
+  adminClose: (code: string) =>
+    request<{ ok: boolean; closed: boolean }>(`/api/admin/rooms/${encodeURIComponent(code)}`, {
+      method: 'DELETE',
+    }),
+  adminCleanup: () =>
+    request<{ ok: boolean; removedCount: number }>('/api/admin/rooms/cleanup', {
+      method: 'POST',
+    }),
 };

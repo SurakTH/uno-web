@@ -477,6 +477,19 @@ export const th = {
   hlBiggestHit: 'จั่วหนักสุด',
   hlComeback: 'คัมแบ็กจาก',
   hlCardsUnit: '{count} ใบ',
+
+  // Zombie Room Reaper & Admin Room Management
+  onlineBadge: '{count} ออนไลน์',
+  roomOfflineBadge: 'ออฟไลน์',
+  activeJustNow: 'เมื่อสักครู่',
+  activeMinsAgo: '{mins} นาทีที่แล้ว',
+  activeHoursAgo: '{hrs} ชม.ที่แล้ว',
+  adminCloseRoomBtn: 'ปิดห้อง',
+  adminCleanEmptyBtn: 'ล้างห้องร้าง',
+  adminCleanedNotice: 'ล้างห้องร้างออก {count} ห้องแล้ว',
+  adminClosedNotice: 'แอดมินได้ปิดห้องนี้แล้ว',
+  roomExpiredNotice: 'ห้องนี้หมดเวลาเนื่องจากไม่มีผู้เล่นออนไลน์',
+  ADMIN_REQUIRED: 'ต้องใช้บัญชีแอดมินเท่านั้น',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

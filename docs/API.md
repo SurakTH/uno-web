@@ -8,7 +8,9 @@ All authenticated routes accept `Authorization: Bearer <token>`.
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Returns `{ status: "ok", redis: "ok" }` or `503` |
 | `GET` | `/api/config` | Public | Returns `{ allowAvatarUpload, allowGuestPlay, maxPublicRooms }` from `.env` |
-| `GET` | `/api/rooms` | Public | Lists active public rooms (`PublicRoomSummary[]`) |
+| `GET` | `/api/rooms` | Public / Admin | Lists active public rooms (`PublicRoomSummary[]` with `onlineCount`, `updatedAt`); hides 0-online rooms unless Admin |
+| `DELETE` | `/api/admin/rooms/:code` | Admin Bearer | Force-close any room (`ADMIN_CLOSED`), requires username in `ADMIN_USERNAMES` |
+| `POST` | `/api/admin/rooms/cleanup` | Admin Bearer | Immediately sweep all empty (0-online) rooms from memory & Redis |
 | `GET` | `/api/leaderboard` | Public | Top 10 registered players by wins |
 | `POST` | `/api/auth/guest` | Public | Creates a 24h guest session `{ token, user, activeRoomCode }` |
 | `POST` | `/api/auth/register` | Public | Registers a member account (30d session); accepts optional `avatar` and `cardBack` |
@@ -74,7 +76,7 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 
 ### Server → Client
 * `room:state` (`SanitizedRoomState`, includes `inviteToken` and post-match `game.matchHighlights`)
-* `room:closed` (`{ reason: 'HOST_CLOSED' | 'KICKED' }`)
+* `room:closed` (`{ reason: 'HOST_CLOSED' | 'KICKED' | 'ADMIN_CLOSED' | 'ROOM_EXPIRED' }`)
 * `room:nudged` (`NudgeBurst`)
 * `chat:message` (`ChatMessage`)
 * `emote:burst` (`EmoteBurst`)

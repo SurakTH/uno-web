@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Clock,
   Compass,
   Crown,
+  Eraser,
   Eye,
   Gamepad2,
   Globe,
@@ -10,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Trash2,
   Trophy,
   User,
   Users,
@@ -82,8 +85,46 @@ export function HomeView({
   const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(false);
+  const [adminNotice, setAdminNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const formatRelativeTime = (ts: number) => {
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 60) return t('activeJustNow');
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return t('activeMinsAgo', { mins });
+    const hrs = Math.floor(mins / 60);
+    return t('activeHoursAgo', { hrs });
+  };
+
+  const handleAdminClose = async (code: string) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await roomsApi.adminClose(code);
+      await fetchRoomsAndBoard();
+    } catch (err) {
+      setError(t((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAdminCleanup = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await roomsApi.adminCleanup();
+      setAdminNotice(t('adminCleanedNotice', { count: res.removedCount }));
+      setTimeout(() => setAdminNotice(null), 3000);
+      await fetchRoomsAndBoard();
+    } catch (err) {
+      setError(t((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const fetchRoomsAndBoard = useCallback(async () => {
     setLoadingRooms(true);
@@ -435,6 +476,18 @@ export function HomeView({
                   ))}
                 </div>
 
+                {user?.isAdmin && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleAdminCleanup()}
+                    className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                    <span>{t('adminCleanEmptyBtn')}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => void fetchRoomsAndBoard()}
@@ -445,6 +498,12 @@ export function HomeView({
                 </button>
               </div>
             </div>
+
+            {adminNotice && (
+              <div className="mb-3 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200">
+                {adminNotice}
+              </div>
+            )}
 
             {filteredRooms.length === 0 ? (
               <div className="rounded-2xl border border-white/10 bg-black/30 py-12 text-center text-sm text-slate-400">
@@ -480,7 +539,7 @@ export function HomeView({
                               #{r.code}
                             </span>
                           </div>
-                          <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-300">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-300">
                             <span
                               className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
                                 isLobby
@@ -494,6 +553,26 @@ export function HomeView({
                             <span className="flex items-center gap-0.5 tabular-nums">
                               <Users className="h-3 w-3" />
                               {r.playerCount}/{r.maxPlayers}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
+                                r.onlineCount > 0
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-red-500/20 text-red-300'
+                              }`}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  r.onlineCount > 0 ? 'bg-emerald-400' : 'bg-red-400'
+                                }`}
+                              />
+                              {r.onlineCount > 0
+                                ? t('onlineBadge', { count: r.onlineCount })
+                                : t('roomOfflineBadge')}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
+                              <Clock className="h-2.5 w-2.5" />
+                              {formatRelativeTime(r.updatedAt)}
                             </span>
                           </div>
                           {ruleTags.length > 0 && (
@@ -511,19 +590,34 @@ export function HomeView({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!connected || busy}
-                        onClick={() => void attemptJoin(r.code, undefined, r.hasPassword)}
-                        className={`flex shrink-0 items-center gap-1 rounded-xl border border-white/80 px-3.5 py-2 font-display text-xs font-black shadow transition-transform hover:scale-105 disabled:opacity-40 ${
-                          isLobby
-                            ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
-                            : 'bg-gradient-to-r from-[#28d4f0] to-[#0284c7] text-white'
-                        }`}
-                      >
-                        {!isLobby && <Eye className="h-3.5 w-3.5" />}
-                        <span>{isLobby ? t('joinRoomBtn') : t('watchRoom')}</span>
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!connected || busy}
+                          onClick={() => void attemptJoin(r.code, undefined, r.hasPassword)}
+                          className={`flex shrink-0 items-center gap-1 rounded-xl border border-white/80 px-3.5 py-2 font-display text-xs font-black shadow transition-transform hover:scale-105 disabled:opacity-40 ${
+                            isLobby
+                              ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                              : 'bg-gradient-to-r from-[#28d4f0] to-[#0284c7] text-white'
+                          }`}
+                        >
+                          {!isLobby && <Eye className="h-3.5 w-3.5" />}
+                          <span>{isLobby ? t('joinRoomBtn') : t('watchRoom')}</span>
+                        </button>
+
+                        {user?.isAdmin && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleAdminClose(r.code)}
+                            title={t('adminCloseRoomBtn')}
+                            aria-label={t('adminCloseRoomBtn')}
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-red-400/50 bg-red-500/15 text-red-200 transition-colors hover:bg-red-500/30 disabled:opacity-40"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

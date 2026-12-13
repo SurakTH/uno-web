@@ -471,4 +471,17 @@ export const en: TranslationDict = {
   hlBiggestHit: 'Biggest Hit',
   hlComeback: 'Comeback Peak',
   hlCardsUnit: '{count} cards',
+
+  // Zombie Room Reaper & Admin Room Management
+  onlineBadge: '{count} online',
+  roomOfflineBadge: 'Offline',
+  activeJustNow: 'just now',
+  activeMinsAgo: '{mins}m ago',
+  activeHoursAgo: '{hrs}h ago',
+  adminCloseRoomBtn: 'Close',
+  adminCleanEmptyBtn: 'Clean Empty',
+  adminCleanedNotice: 'Cleaned {count} empty room(s)',
+  adminClosedNotice: 'This room was closed by an admin',
+  roomExpiredNotice: 'This room expired due to inactivity',
+  ADMIN_REQUIRED: 'Admin privileges required',
 };

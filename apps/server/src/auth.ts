@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import type { AuthUser, CardBackSkin } from '@uno/shared';
-import { config } from './config.js';
+import { config, isAdminUsername } from './config.js';
 import {
   deleteSession,
   getUserActiveRoom,
@@ -187,6 +187,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         avatar,
         cardBack,
         isGuest: false,
+        isAdmin: isAdminUsername(rawUsername),
         stats,
       };
       const token = crypto.randomBytes(32).toString('hex');
@@ -224,6 +225,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         avatar: account.avatar,
         cardBack: account.cardBack ?? 'classic',
         isGuest: false,
+        isAdmin: isAdminUsername(account.username),
         stats,
       };
       const token = crypto.randomBytes(32).toString('hex');
@@ -258,7 +260,8 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       }
       const activeRoomCode = await resolveValidActiveRoom(user.id);
       const stats = !user.isGuest ? await loadUserStats(user.id) : undefined;
-      res.json({ user: { ...user, stats }, activeRoomCode });
+      const isAdmin = !user.isGuest && isAdminUsername(user.username);
+      res.json({ user: { ...user, isAdmin, stats }, activeRoomCode });
     } catch (err) {
       const msg = (err as Error).message;
       if (msg === 'AVATAR_UPLOAD_DISABLED') {
