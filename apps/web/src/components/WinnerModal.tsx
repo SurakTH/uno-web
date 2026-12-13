@@ -1,6 +1,7 @@
-import { Crown, RotateCcw, Trophy } from 'lucide-react';
-import type { SanitizedPlayerSeat, TargetScore } from '@uno/shared';
+import { Award, Crown, RotateCcw, Trophy } from 'lucide-react';
+import type { AchievementId, MatchAward, SanitizedPlayerSeat, TargetScore } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 
 interface WinnerModalProps {
@@ -13,6 +14,8 @@ interface WinnerModalProps {
   teamScores: { A: number; B: number };
   matchWinnerId: string | null;
   matchWinnerTeam: 'A' | 'B' | null;
+  matchAwards?: MatchAward[];
+  newlyUnlocked?: AchievementId[];
   gameMode: 'ffa' | 'team2v2';
   players: SanitizedPlayerSeat[];
   isHost: boolean;
@@ -22,6 +25,15 @@ interface WinnerModalProps {
 }
 
 const CONFETTI_COLORS = ['#ff3b30', '#38a3ff', '#5de04c', '#ffe23b', '#ffbe3d', '#ec4899'];
+
+const AWARD_ICONS: Record<MatchAward['id'], string> = {
+  award_villain: '😈',
+  award_eagle: '🦅',
+  award_combo: '⚡',
+  award_comeback: '🔥',
+  award_ninja: '🥷',
+  award_detective: '🕵️',
+};
 
 export function WinnerModal({
   open,
@@ -33,6 +45,8 @@ export function WinnerModal({
   teamScores,
   matchWinnerId,
   matchWinnerTeam,
+  matchAwards = [],
+  newlyUnlocked = [],
   gameMode,
   players,
   isHost,
@@ -151,6 +165,51 @@ export function WinnerModal({
             );
           })}
         </div>
+
+        {/* Newly Unlocked Achievements Banner */}
+        {newlyUnlocked.length > 0 && (
+          <div className="mt-4 rounded-2xl border-2 border-[#ffbe3d] bg-[#ffbe3d]/15 p-3 text-left">
+            <div className="mb-1.5 flex items-center gap-1.5 font-display text-xs font-black text-[#ffbe3d]">
+              <Award className="h-4 w-4" />
+              <span>{t('newAchievementsTitle')}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {ACHIEVEMENTS_LIST.filter((a) => newlyUnlocked.includes(a.id)).map((a) => (
+                <span
+                  key={a.id}
+                  className="rounded-lg bg-black/50 px-2 py-1 text-xs font-bold text-white"
+                >
+                  {a.icon} {t(a.titleKey)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Fun Post-Match Awards */}
+        {matchAwards.length > 0 && (
+          <div className="mt-4 text-left">
+            <div className="mb-2 text-xs font-bold text-[#28d4f0]">{t('matchAwardsTitle')}</div>
+            <div className="grid grid-cols-2 gap-2">
+              {matchAwards.map((aw) => (
+                <div
+                  key={`${aw.id}_${aw.playerId}`}
+                  className="flex items-center gap-2 rounded-2xl border border-white/15 bg-white/5 px-2.5 py-2"
+                >
+                  <span className="text-xl">{AWARD_ICONS[aw.id]}</span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[11px] font-black text-[#ffbe3d]">
+                      {t(aw.id)}
+                    </div>
+                    <div className="truncate text-xs font-bold text-white">
+                      {aw.playerName}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="mt-6 space-y-2.5">
           {isHost ? (

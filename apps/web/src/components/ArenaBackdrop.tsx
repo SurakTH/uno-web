@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CardColor } from '@uno/shared';
+import { usePreferences } from '../lib/preferences.tsx';
 
 interface ArenaBackdropProps {
   activeColor?: CardColor;
@@ -28,13 +29,75 @@ const ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: string 
   },
 };
 
+const ACCENT_RING: Record<CardColor, string> = {
+  red: 'rgba(240, 72, 25, 0.28)',
+  blue: 'rgba(29, 140, 248, 0.28)',
+  green: 'rgba(34, 197, 94, 0.28)',
+  yellow: 'rgba(245, 158, 11, 0.28)',
+};
+
 export function ArenaBackdrop({ activeColor = 'red' }: ArenaBackdropProps) {
+  const { arenaTheme } = usePreferences();
   const theme = ARENA_THEMES[activeColor] ?? ARENA_THEMES.red;
   const [waveKey, setWaveKey] = useState(0);
 
   useEffect(() => {
     setWaveKey((k) => k + 1);
   }, [activeColor]);
+
+  if (arenaTheme === 'emerald') {
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-colors duration-500"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 45%, #196b42 0%, #0e4a2d 48%, #072919 85%, #03150c 100%)',
+        }}
+        aria-hidden="true"
+      >
+        <div
+          className="absolute inset-0 opacity-70 transition-[background] duration-500"
+          style={{
+            background: `radial-gradient(circle at 50% 48%, ${ACCENT_RING[activeColor]} 0%, transparent 56%)`,
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, transparent 52%, rgba(0, 0, 0, 0.55) 100%)',
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (arenaTheme === 'midnight') {
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-colors duration-500"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 45%, #161d36 0%, #0c1020 55%, #05070e 100%)',
+        }}
+        aria-hidden="true"
+      >
+        <div
+          className="absolute inset-0 transition-[background] duration-500"
+          style={{
+            background: `radial-gradient(circle at 50% 48%, ${ACCENT_RING[activeColor]} 0%, transparent 52%)`,
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, transparent 55%, rgba(0, 0, 0, 0.65) 100%)',
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div

@@ -264,6 +264,106 @@ export const th = {
   NEED_TWO_PLAYERS: 'ต้องมีผู้เล่นอย่างน้อย 2 คน',
   TEAM_2V2_REQUIRES_4: 'โหมดทีม 2v2 ต้องมีผู้เล่นครบ 4 คนพอดี',
   AUTOPLAY_DISABLED: 'ห้องนี้ปิดการอนุญาต Auto-Play',
+  GAME_PAUSED: 'เกมกำลังหยุดชั่วคราว',
+
+  // Home Navigation & Clean Hub
+  navPlay: 'เล่นเลย',
+  navRooms: 'ห้องสาธารณะ',
+  navLeaderboard: 'อันดับ',
+  navAccount: 'บัญชีของฉัน',
+  orCreateRoom: 'หรือสร้างห้องใหม่',
+  browsePublicCta: 'ดูห้องสาธารณะที่เปิดอยู่ ({count} ห้อง)',
+  filterAll: 'ทั้งหมด',
+  autoResumingRoom: 'กำลังพาคุณกลับเข้าห้องเดิมอัตโนมัติ...',
+
+  // Account Hub
+  accTabCustomize: 'ปรับแต่ง',
+  accTabAchievements: 'เหรียญตรา',
+  accTabSecurity: 'บัญชี',
+  savedBtn: 'บันทึกแล้ว!',
+  guestStatsHint: 'สมัครสมาชิกฟรี เพื่อบันทึกสถิติ อันดับ และเหรียญตราแบบถาวร',
+  signedInAs: 'เข้าสู่ระบบในชื่อ @{name}',
+  colorblindDesc: 'แสดงอักษรสี R/B/G/Y บนไพ่',
+
+  // Audio Styles, Themes & Display
+  bgmStyleLofi: 'Lo-Fi ชิลๆ',
+  bgmStyleArcade: 'Arcade สนุกๆ',
+  bgmStyleLounge: 'Night Lounge',
+  arenaThemeLabel: 'ธีมสนามแข่ง',
+  themeNeon: 'Neon',
+  themeEmerald: 'สักหลาด',
+  themeMidnight: 'โหมดมืด',
+  colorblindLabel: 'โหมดตาบอดสี',
+
+  // Host Pause
+  pauseGameBtn: 'หยุดเกมชั่วคราว',
+  resumeGameBtn: 'เล่นต่อเลย',
+  pausedTitle: 'เกมหยุดชั่วคราว',
+  pausedDesc: 'หัวห้องกำลังพักเกม นาฬิกาจับเวลาและบอทหยุดชั่วคราว',
+  waitingHostResume: 'รอหัวห้องกดเล่นต่อ...',
+  log_game_paused: '{player} หยุดเกมชั่วคราว',
+  log_game_resumed: '{player} กดเล่นเกมต่อแล้ว',
+
+  // Quick Taunts
+  tauntsLabel: 'ประโยคแซวด่วน',
+  taunt_sorry: 'ขอโทษนะเพื่อน! 😜',
+  taunt_no_plus4: 'อย่าลง +4 นะ! 🙏',
+  taunt_safe: 'รอดแล้ววว! 😅',
+  taunt_watch_out: 'ระวังโดนแน่! 👀',
+  taunt_hurry: 'รีบหน่อยเพื่อน! ⏱️',
+  taunt_nice: 'เล่นดีมาก! 👏',
+  taunt_uno_soon: 'ใกล้ UNO แล้วนะ! 🔥',
+  taunt_revenge: 'ตาหน้าเอาคืนแน่! 😈',
+
+  // Reshuffle & Recent Cards
+  deckReshuffled: 'สับกองไพ่ใหม่!',
+  recentCardsBtn: 'ประวัติไพ่ ({count})',
+
+  // Card Guide Tab
+  tabRoomRules: 'กติกา & ปุ่มลัด',
+  tabCardGuide: 'คู่มือไพ่พิเศษ',
+  guideSkip: 'ข้ามตา (Skip)',
+  guideSkipDesc: 'ข้ามเทิร์นของผู้เล่นคนถัดไปทันที 1 คน',
+  guideReverse: 'กลับทิศทาง (Reverse)',
+  guideReverseDesc: 'สลับทิศทางการวนรอบโต๊ะ (ถ้าเล่น 2 คนจะทำงานเหมือน Skip)',
+  guideDraw2: 'จั่ว +2 (Draw Two)',
+  guideDraw2Desc: 'คนถัดไปจั่ว 2 ใบและเสียเทิร์น (หรือลง +2 ซ้อนได้ถ้าเปิดกติกา Stack)',
+  guideWild: 'เปลี่ยนสี (Wild)',
+  guideWildDesc: 'ลงทับไพ่ใบไหนก็ได้ และเลือกสีใหม่ที่ต้องการ',
+  guideWild4: 'เปลี่ยนสี +4 (Wild +4)',
+  guideWild4Desc: 'เปลี่ยนสีและบังคับคนถัดไปจั่ว 4 ใบ (คนโดนกดจับโกหก Challenge ได้ถ้าสงสัยว่ามีสีเดิมในมือ)',
+  guideZeroSeven: 'กฎพิเศษ 0 & 7',
+  guideZeroSevenDesc: 'เมื่อเปิดกฎ 0/7: ลงเลข 0 จะสลับไพ่หมุนทั้งโต๊ะ ลงเลข 7 เลือกสลับมือกับใครก็ได้ 1 คน',
+  guideCombo: 'Combo & Jump-In',
+  guideComboDesc: 'Combo: เลขเดียวกันลงรวดเดียวได้ | Jump-In: มีสี+เลขตรงเป๊ะแทรกนอกเทิร์นได้ทันที',
+
+  // Post-Match Fun Awards
+  matchAwardsTitle: 'รางวัลพิเศษประจำตา',
+  award_villain: 'จอมแจกไพ่',
+  award_eagle: 'ตาเหยี่ยว UNO',
+  award_combo: 'เจ้าพ่อ Combo',
+  award_comeback: 'ราชาคัมแบ็ก',
+  award_ninja: 'นินจา Jump-In',
+  award_detective: 'นักสืบจับโกหก',
+
+  // Achievements
+  newAchievementsTitle: 'ปลดล็อกเหรียญตราใหม่!',
+  ach_first_win: 'ชัยชนะแรก',
+  ach_first_win_desc: 'ชนะเกม UNO เป็นครั้งแรก',
+  ach_streak_3: 'แชมป์ 3 สมัยซ้อน',
+  ach_streak_3_desc: 'ชนะติดต่อกัน 3 ตารวด',
+  ach_high_scorer: 'มือปืนร้อยแต้ม',
+  ach_high_scorer_desc: 'ทำคะแนนในตาเดียวเกิน 100 แต้ม',
+  ach_bluff_buster: 'นักสืบจับโกหก',
+  ach_bluff_buster_desc: 'จับโกหกไพ่ Wild +4 สำเร็จ',
+  ach_combo_master: 'เจ้าพ่อ Combo',
+  ach_combo_master_desc: 'ลงไพ่เลขเดียวกัน 3 ใบขึ้นไปในเทิร์นเดียว',
+  ach_jump_in_winner: 'ปิดเกมสายฟ้าแลบ',
+  ach_jump_in_winner_desc: 'ชนะเกมด้วยการแทรก Jump-In',
+  ach_eagle_eye: 'ตาเหยี่ยว UNO',
+  ach_eagle_eye_desc: 'กดจับเพื่อนที่ลืมพูด UNO สำเร็จ',
+  ach_veteran_10: 'เซียนประจำโต๊ะ',
+  ach_veteran_10_desc: 'เล่นครบ 10 เกม',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

@@ -1,7 +1,10 @@
+export type BgmStyle = 'lofi' | 'arcade' | 'lounge';
+
 const MUTE_KEY = 'uno_sound_muted';
 const SFX_VOL_KEY = 'uno_sfx_vol';
 const BGM_VOL_KEY = 'uno_bgm_vol';
 const BGM_ON_KEY = 'uno_bgm_on';
+const BGM_STYLE_KEY = 'uno_bgm_style';
 
 const LOFI_CHORDS: number[][] = [
   [261.63, 329.63, 392.0, 493.88], // Cmaj7
@@ -10,16 +13,97 @@ const LOFI_CHORDS: number[][] = [
   [196.0, 246.94, 293.66, 349.23], // G7
 ];
 
+const ARCADE_ARPS: number[][] = [
+  [261.63, 329.63, 392.0, 523.25], // C major
+  [293.66, 349.23, 440.0, 587.33], // Dm
+  [246.94, 293.66, 392.0, 493.88], // G/B
+  [261.63, 329.63, 392.0, 659.25], // C add E
+];
+
+const LOUNGE_CHORDS: number[][] = [
+  [220.0, 261.63, 329.63, 440.0],  // Am9 feel
+  [196.0, 246.94, 293.66, 392.0],  // G6
+  [174.61, 207.65, 261.63, 349.23], // Fm7
+  [164.81, 196.0, 246.94, 329.63], // Em7
+];
+
+const STYLE_CONFIG: Record<
+  BgmStyle,
+  { chords: number[][]; intervalMs: number; filterHz: number; oscMain: OscillatorType; oscSub: OscillatorType; noteStep: number; release: number; gain: number }
+> = {
+  lofi: {
+    chords: LOFI_CHORDS,
+    intervalMs: 1750,
+    filterHz: 920,
+    oscMain: 'triangle',
+    oscSub: 'sine',
+    noteStep: 0.08,
+    release: 1.55,
+    gain: 0.09,
+  },
+  arcade: {
+    chords: ARCADE_ARPS,
+    intervalMs: 1100,
+    filterHz: 1850,
+    oscMain: 'square',
+    oscSub: 'triangle',
+    noteStep: 0.14,
+    release: 0.48,
+    gain: 0.055,
+  },
+  lounge: {
+    chords: LOUNGE_CHORDS,
+    intervalMs: 2100,
+    filterHz: 720,
+    oscMain: 'sine',
+    oscSub: 'sine',
+    noteStep: 0.11,
+    release: 1.9,
+    gain: 0.085,
+  },
+};
+
+function readStoredFloat(key: string, fallback: number): number {
+  if (typeof window === 'undefined') return fallback;
+  const parsed = Number.parseFloat(localStorage.getItem(key) ?? String(fallback));
+  return Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : fallback;
+}
+
+function readStoredStyle(): BgmStyle {
+  if (typeof window === 'undefined') return 'lofi';
+  const raw = localStorage.getItem(BGM_STYLE_KEY);
+  if (raw === 'arcade' || raw === 'lounge' || raw === 'lofi') return raw;
+  return 'lofi';
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private sfxGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
-  private muted = localStorage.getItem(MUTE_KEY) === 'true';
-  private sfxVolume = Number.parseFloat(localStorage.getItem(SFX_VOL_KEY) ?? '0.85');
-  private bgmVolume = Number.parseFloat(localStorage.getItem(BGM_VOL_KEY) ?? '0.25');
-  private bgmEnabled = localStorage.getItem(BGM_ON_KEY) === 'true';
+  private bgmFilter: BiquadFilterNode | null = null;
+  private muted = typeof window !== 'undefined' && localStorage.getItem(MUTE_KEY) === 'true';
+  private sfxVolume = readStoredFloat(SFX_VOL_KEY, 0.85);
+  private bgmVolume = readStoredFloat(BGM_VOL_KEY, 0.25);
+  private bgmEnabled = typeof window !== 'undefined' && localStorage.getItem(BGM_ON_KEY) === 'true';
+  private bgmStyle: BgmStyle = readStoredStyle();
   private bgmTimer: number | null = null;
   private chordStep = 0;
+
+  constructor() {
+    if (typeof window !== 'undefined' && this.bgmEnabled && !this.muted) {
+      const unlock = () => {
+        if (this.bgmEnabled && !this.muted && this.bgmTimer === null) {
+          this.ensureAudio();
+          this.syncGains();
+          this.startBgmLoop();
+        }
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+      };
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('keydown', unlock, { passive: true });
+    }
+  }
 
   isMuted(): boolean {
     return this.muted;
@@ -28,6 +112,9 @@ class SoundEngine {
   setMuted(next: boolean): void {
     this.muted = next;
     localStorage.setItem(MUTE_KEY, String(next));
+    if (!next) {
+      this.ensureAudio();
+    }
     this.syncGains();
     if (next) {
       this.stopBgmLoop();
@@ -63,11 +150,34 @@ class SoundEngine {
   setBgmEnabled(on: boolean): void {
     this.bgmEnabled = on;
     localStorage.setItem(BGM_ON_KEY, String(on));
-    if (on && !this.muted) {
+    if (on) {
       this.ensureAudio();
+    }
+    this.syncGains();
+    if (on && !this.muted) {
       this.startBgmLoop();
     } else {
       this.stopBgmLoop();
+    }
+  }
+
+  getBgmStyle(): BgmStyle {
+    return this.bgmStyle;
+  }
+
+  setBgmStyle(style: BgmStyle): void {
+    this.bgmStyle = style;
+    localStorage.setItem(BGM_STYLE_KEY, style);
+    if (this.bgmFilter && this.ctx) {
+      this.bgmFilter.frequency.setTargetAtTime(
+        STYLE_CONFIG[style].filterHz,
+        this.ctx.currentTime,
+        0.05,
+      );
+    }
+    if (this.bgmEnabled && !this.muted) {
+      this.stopBgmLoop();
+      this.startBgmLoop();
     }
   }
 
@@ -110,12 +220,17 @@ class SoundEngine {
         this.ctx.currentTime,
       );
       this.bgmGain.connect(compressor);
+
+      this.bgmFilter = this.ctx.createBiquadFilter();
+      this.bgmFilter.type = 'lowpass';
+      this.bgmFilter.frequency.setValueAtTime(
+        STYLE_CONFIG[this.bgmStyle].filterHz,
+        this.ctx.currentTime,
+      );
+      this.bgmFilter.connect(this.bgmGain);
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
-    if (this.bgmEnabled && !this.muted && this.bgmTimer === null) {
-      this.startBgmLoop();
+      void this.ctx.resume().catch(() => undefined);
     }
     return this.sfxGain && this.bgmGain
       ? { ctx: this.ctx, sfxOut: this.sfxGain, bgmOut: this.bgmGain }
@@ -124,37 +239,44 @@ class SoundEngine {
 
   private startBgmLoop(): void {
     if (this.bgmTimer !== null || typeof window === 'undefined') return;
+    const audio = this.ensureAudio();
+    if (!audio) return;
+
+    const cfg = STYLE_CONFIG[this.bgmStyle];
     const tick = () => {
       if (this.muted || !this.bgmEnabled) return;
-      const audio = this.ensureAudio();
-      if (!audio) return;
-      const { ctx, bgmOut } = audio;
-      const chord = LOFI_CHORDS[this.chordStep % LOFI_CHORDS.length];
-      this.chordStep++;
-      const now = ctx.currentTime;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!this.ctx || !this.bgmFilter) return;
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => undefined);
+        return;
+      }
+      if (this.ctx.state !== 'running') return;
 
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(900, now);
-      lp.connect(bgmOut);
+      const chord = cfg.chords[this.chordStep % cfg.chords.length];
+      this.chordStep++;
+      const now = this.ctx.currentTime;
 
       chord.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = idx === 0 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-        g.gain.setValueAtTime(0.001, now + idx * 0.08);
-        g.gain.linearRampToValueAtTime(0.09, now + idx * 0.08 + 0.12);
-        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 1.55);
+        if (!this.ctx || !this.bgmFilter) return;
+        const startAt = now + idx * cfg.noteStep;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = idx === 0 ? cfg.oscMain : cfg.oscSub;
+        osc.frequency.setValueAtTime(freq, startAt);
+        g.gain.setValueAtTime(0.001, startAt);
+        g.gain.linearRampToValueAtTime(cfg.gain, startAt + 0.08);
+        g.gain.exponentialRampToValueAtTime(0.001, startAt + cfg.release);
         osc.connect(g);
-        g.connect(lp);
-        osc.start(now + idx * 0.08);
-        osc.stop(now + idx * 0.08 + 1.6);
+        g.connect(this.bgmFilter);
+        osc.start(startAt);
+        osc.stop(startAt + cfg.release + 0.05);
       });
     };
 
+    // Assign timer BEFORE calling tick() so there is never re-entrant recursion
+    this.bgmTimer = window.setInterval(tick, cfg.intervalMs);
     tick();
-    this.bgmTimer = window.setInterval(tick, 1750);
   }
 
   private stopBgmLoop(): void {
@@ -244,6 +366,16 @@ class SoundEngine {
         this.tone(280, 0.14, 'sawtooth', 0.24, 0, 620);
         this.tone(620, 0.14, 'square', 0.2, 0.1, 460);
         this.tone(920, 0.24, 'triangle', 0.28, 0.2);
+        break;
+      case 'shuffle':
+        [0, 0.05, 0.1, 0.15, 0.2, 0.25].forEach((d, i) => {
+          this.cardSnap(d, 1100 + i * 160, 0.18);
+        });
+        this.tone(340, 0.2, 'triangle', 0.16, 0.05, 520);
+        break;
+      case 'pause':
+        this.tone(523.25, 0.09, 'sine', 0.18, 0);
+        this.tone(392.0, 0.14, 'sine', 0.18, 0.08);
         break;
       case 'draw':
         this.cardSnap(0, 950, 0.18);

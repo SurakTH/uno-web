@@ -354,4 +354,73 @@ describe('UNO engine rules', () => {
     expect(winRes.game.winningTeam).toBe('A');
     expect(winRes.game.lastRoundPoints).toBeGreaterThan(0);
   });
+
+  it('tracks reshuffleSeq, recentDiscards, roundStats and matchAwards', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, multiPlayNumbers: true };
+    const base = startNewGame(players, rules);
+
+    // Force draw pile empty so drawing triggers reshuffleSeq increment
+    base.game.drawPile = [];
+    base.game.discardPile = [
+      card('d1', 'red', '1'),
+      card('d2', 'red', '2'),
+      card('d3', 'red', '3'),
+      card('d4', 'red', '4'),
+      card('d5', 'red', '5'),
+      card('d6', 'red', '6'),
+      card('d7', 'red', '7'),
+      card('d8', 'red', '8'),
+      card('d9', 'red', '9'),
+    ];
+    base.game.activeColor = 'red';
+    base.players[0].hand = [card('r0', 'red', '0'), card('b5', 'blue', '5'), card('g5', 'green', '5')];
+
+    const roomBefore: RoomState = {
+      code: 'REC001',
+      status: 'playing',
+      rules,
+      players: base.players,
+      spectators: [],
+      game: base.game,
+      chat: [],
+      eventLog: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const viewBefore = sanitizeRoomForViewer(roomBefore, 'p1');
+    expect(viewBefore.game?.recentDiscards).toHaveLength(8);
+    expect(viewBefore.game?.recentDiscards[7].id).toBe('d9');
+
+    const drew = drawCard(base.players, base.game, rules, 'p1');
+    expect(drew.game.reshuffleSeq).toBe(1);
+
+    // Combo + penalty + win awards
+    drew.game.currentPlayerIndex = 0;
+    drew.game.hasDrawnThisTurn = false;
+    drew.game.discardPile = [card('top', 'blue', '5')];
+    drew.game.activeColor = 'blue';
+    drew.players[0].hand = [card('b5', 'blue', '5'), card('g5', 'green', '5'), card('g2', 'green', 'draw2'), card('g9', 'green', '9')];
+    const comboRes = playCards(drew.players, drew.game, rules, 'p1', ['b5', 'g5']);
+    expect(comboRes.game.roundStats?.['p1'].maxCombo).toBe(2);
+
+    // p2 plays +2, p3 wins
+    comboRes.players[1].hand = [card('g2p', 'green', 'draw2'), card('r1', 'red', '1')];
+    const d2Res = playCard(comboRes.players, comboRes.game, rules, 'p2', 'g2p');
+    expect(d2Res.game.roundStats?.['p2'].penaltiesDealt).toBe(2);
+
+    d2Res.game.pendingDraw = 0;
+    d2Res.game.pendingDrawType = null;
+    d2Res.players[2].hand = [card('win_g', 'green', '1')];
+    const winRes = playCard(d2Res.players, d2Res.game, rules, 'p3', 'win_g');
+    const roomEnd: RoomState = {
+      ...roomBefore,
+      status: 'finished',
+      players: winRes.players,
+      game: winRes.game,
+    };
+    const viewEnd = sanitizeRoomForViewer(roomEnd, 'p1');
+    expect(viewEnd.game?.matchAwards.some((a) => a.id === 'award_combo' && a.playerId === 'p1')).toBe(true);
+    expect(viewEnd.game?.matchAwards.some((a) => a.id === 'award_villain' && a.playerId === 'p2')).toBe(true);
+  });
 });

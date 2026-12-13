@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flame, Megaphone, RefreshCw, ShieldAlert, SkipForward, Sparkles } from 'lucide-react';
+import { Flame, History, Megaphone, RefreshCw, ShieldAlert, Shuffle, SkipForward, Sparkles } from 'lucide-react';
 import type { Card, CardColor, SanitizedGameState } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { soundEngine } from '../lib/sound.ts';
 import { UnoCard } from './UnoCard.tsx';
 
 export type SeatDirection = 'bottom' | 'top' | 'left' | 'right';
@@ -143,7 +144,23 @@ export function ArenaCenter({
   const [impactKey, setImpactKey] = useState(0);
   const [shakeKey, setShakeKey] = useState(0);
   const [trail, setTrail] = useState<Card[]>([]);
+  const [isShuffling, setIsShuffling] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const prevTopIdRef = useRef<string | null>(null);
+  const prevReshuffleRef = useRef<number>(game.reshuffleSeq ?? 0);
+
+  // Deck reshuffle animation & sound when draw pile recycles discard pile
+  useEffect(() => {
+    const seq = game.reshuffleSeq ?? 0;
+    if (seq > prevReshuffleRef.current) {
+      prevReshuffleRef.current = seq;
+      setIsShuffling(true);
+      soundEngine.play('shuffle');
+      const t = setTimeout(() => setIsShuffling(false), 950);
+      return () => clearTimeout(t);
+    }
+    prevReshuffleRef.current = seq;
+  }, [game.reshuffleSeq]);
 
   // Track multi-card organic discard trail & trigger shockwave on card change
   useEffect(() => {
@@ -278,7 +295,11 @@ export function ArenaCenter({
             </div>
           )}
 
-          <div className={drawPromptActive ? 'animate-pulse rounded-xl ring-4 ring-[#ffe55c]/80' : ''}>
+          <div
+            className={`${drawPromptActive ? 'animate-pulse rounded-xl ring-4 ring-[#ffe55c]/80' : ''} ${
+              isShuffling ? 'animate-deck-shuffle' : ''
+            }`}
+          >
             <UnoCard
               faceDown
               size="md"
@@ -287,6 +308,13 @@ export function ArenaCenter({
               disabled={!canDraw}
             />
           </div>
+
+          {isShuffling && (
+            <div className="pointer-events-none absolute -bottom-7 z-30 flex items-center gap-1 rounded-full border border-white bg-[#28d4f0] px-2.5 py-0.5 font-display text-[10px] font-black text-[#0b0d12] shadow-lg whitespace-nowrap">
+              <Shuffle className="h-3 w-3" />
+              <span>{t('deckReshuffled')}</span>
+            </div>
+          )}
 
           {/* Flying drawn card particle */}
           {drawFly && (
@@ -355,6 +383,37 @@ export function ArenaCenter({
           {game.pendingDraw > 0 && (
             <div className="mt-2 rounded-full border-2 border-white bg-gradient-to-r from-[#dc2626] to-[#f97316] px-3 py-0.5 font-display text-xs font-black text-white shadow-lg tabular-nums">
               {t('penaltyStack', { count: game.pendingDraw })}
+            </div>
+          )}
+
+          {/* Recent 8 Played Cards Toggle Pill */}
+          {game.recentDiscards && game.recentDiscards.length > 1 && (
+            <div className="relative mt-2">
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                className="flex items-center gap-1 rounded-full border border-white/30 bg-black/65 px-2.5 py-0.5 text-[11px] font-bold text-white shadow transition-colors hover:border-[#ffbe3d]"
+              >
+                <History className="h-3 w-3 text-[#28d4f0]" />
+                <span className="tabular-nums">
+                  {t('recentCardsBtn', { count: game.recentDiscards.length })}
+                </span>
+              </button>
+
+              {showHistory && (
+                <div className="absolute top-7 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-2 shadow-2xl backdrop-blur-xl">
+                  {game.recentDiscards.map((c, i) => (
+                    <div
+                      key={`${c.id}_${i}`}
+                      className={`shrink-0 ${
+                        i === game.recentDiscards.length - 1 ? 'ring-2 ring-[#ffbe3d] rounded-md' : 'opacity-80'
+                      }`}
+                    >
+                      <UnoCard card={c} size="xs" />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

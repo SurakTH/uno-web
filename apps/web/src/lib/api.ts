@@ -50,6 +50,7 @@ export const authApi = {
     password: string;
     displayName?: string;
     avatar?: string;
+    cardBack?: CardBackSkin;
   }) =>
     request<AuthResponse>('/api/auth/register', {
       method: 'POST',

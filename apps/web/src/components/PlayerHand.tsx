@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, Check, X } from 'lucide-react';
-import type { Card, CardColor, EmoteBurst, HouseRules, SanitizedPlayerSeat } from '@uno/shared';
+import type { Card, CardColor, EmoteBurst, HouseRules, SanitizedPlayerSeat, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
@@ -20,6 +20,7 @@ interface PlayerHandProps {
   canCallUno: boolean;
   turnSeq: number;
   emotes: EmoteBurst[];
+  taunts?: TauntBurst[];
   onPlayCard: (card: Card) => void;
   onPlayCards: (cardIds: string[]) => void;
   onJumpIn: (card: Card) => void;
@@ -73,6 +74,7 @@ export function PlayerHand({
   canCallUno,
   turnSeq,
   emotes,
+  taunts = [],
   onPlayCard,
   onPlayCards,
   onJumpIn,
@@ -269,6 +271,14 @@ export function PlayerHand({
                 {em.emoji}
               </div>
             ))}
+            {taunts.map((ta) => (
+              <div
+                key={ta.id}
+                className="animate-taunt-pop pointer-events-none absolute -top-9 left-0 z-30 whitespace-nowrap rounded-xl border-2 border-[#0b0d12] bg-white px-2.5 py-0.5 text-[11px] font-black text-[#0b0d12] shadow-lg"
+              >
+                {t(ta.phraseKey)}
+              </div>
+            ))}
             <AvatarPortrait
               avatar={me.avatar}
               size="xs"
@@ -358,6 +368,16 @@ export function PlayerHand({
                 className="animate-emote-float pointer-events-none absolute -top-7 left-6 z-30 text-3xl drop-shadow-lg"
               >
                 {em.emoji}
+              </div>
+            ))}
+
+            {taunts.map((ta) => (
+              <div
+                key={ta.id}
+                className="animate-taunt-pop pointer-events-none absolute -top-11 left-0 z-30 whitespace-nowrap rounded-2xl border-2 border-[#0b0d12] bg-white px-3 py-1 text-xs font-black text-[#0b0d12] shadow-xl"
+              >
+                {t(ta.phraseKey)}
+                <span className="absolute -bottom-1.5 left-4 h-2.5 w-2.5 rotate-45 border-r-2 border-b-2 border-[#0b0d12] bg-white" />
               </div>
             ))}
 

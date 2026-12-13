@@ -5,6 +5,8 @@ import type {
   GameLogEntry,
   GameState,
   HouseRules,
+  MatchAward,
+  PlayerRoundStats,
   PlayerSeat,
   RoomState,
   SanitizedGameState,
@@ -36,6 +38,112 @@ export function calculateCardPoints(card: Card): number {
 
 export function calculateHandPoints(hand: readonly Card[]): number {
   return hand.reduce((sum, c) => sum + calculateCardPoints(c), 0);
+}
+
+function createInitialRoundStats(players: readonly PlayerSeat[]): Record<string, PlayerRoundStats> {
+  const stats: Record<string, PlayerRoundStats> = {};
+  for (const p of players) {
+    stats[p.id] = {
+      penaltiesDealt: 0,
+      unoCatches: 0,
+      maxCombo: 0,
+      maxHandSize: p.hand.length,
+      challengeWins: 0,
+      jumpIns: 0,
+    };
+  }
+  return stats;
+}
+
+function cloneRoundStats(
+  players: readonly PlayerSeat[],
+  existing?: Record<string, PlayerRoundStats>,
+): Record<string, PlayerRoundStats> {
+  const next: Record<string, PlayerRoundStats> = {};
+  for (const p of players) {
+    const prev = existing?.[p.id];
+    next[p.id] = prev
+      ? { ...prev, maxHandSize: Math.max(prev.maxHandSize, p.hand.length) }
+      : {
+          penaltiesDealt: 0,
+          unoCatches: 0,
+          maxCombo: 0,
+          maxHandSize: p.hand.length,
+          challengeWins: 0,
+          jumpIns: 0,
+        };
+  }
+  return next;
+}
+
+function syncMaxHandSizes(
+  players: readonly PlayerSeat[],
+  stats: Record<string, PlayerRoundStats>,
+): void {
+  for (const p of players) {
+    const entry = stats[p.id];
+    if (entry) {
+      entry.maxHandSize = Math.max(entry.maxHandSize, p.hand.length);
+    }
+  }
+}
+
+export function computeMatchAwards(
+  players: readonly PlayerSeat[],
+  game: GameState,
+): MatchAward[] {
+  if (game.phase !== 'finished' || !game.roundStats) return [];
+  const stats = game.roundStats;
+  const awards: MatchAward[] = [];
+
+  const pickBest = (
+    id: MatchAward['id'],
+    selector: (s: PlayerRoundStats, p: PlayerSeat) => number,
+    minThreshold: number,
+  ) => {
+    let bestPlayer: PlayerSeat | null = null;
+    let bestVal = minThreshold - 1;
+    for (const p of players) {
+      const s = stats[p.id];
+      if (!s) continue;
+      const val = selector(s, p);
+      if (val >= minThreshold && val > bestVal) {
+        bestVal = val;
+        bestPlayer = p;
+      }
+    }
+    if (bestPlayer) {
+      awards.push({
+        id,
+        playerId: bestPlayer.id,
+        playerName: bestPlayer.displayName,
+        playerAvatar: bestPlayer.avatar,
+        value: bestVal,
+      });
+    }
+  };
+
+  pickBest('award_villain', (s) => s.penaltiesDealt, 2);
+  pickBest('award_combo', (s) => s.maxCombo, 2);
+  pickBest('award_eagle', (s) => s.unoCatches, 1);
+  pickBest('award_detective', (s) => s.challengeWins, 1);
+  pickBest('award_ninja', (s) => s.jumpIns, 1);
+
+  if (game.winnerId) {
+    const winner = players.find((p) => p.id === game.winnerId);
+    const winStats = stats[game.winnerId];
+    if (winner && winStats && winStats.maxHandSize >= 9) {
+      awards.push({
+        id: 'award_comeback',
+        playerId: winner.id,
+        playerName: winner.displayName,
+        playerAvatar: winner.avatar,
+        value: winStats.maxHandSize,
+      });
+    }
+  }
+
+  return awards.slice(0, 4);
 }
 
 function computeWinScoring(
@@ -116,17 +224,22 @@ function applyChaosTick(
       // Everyone draws 1 card
       let drawPile = [...game.drawPile];
       let discardPile = [...game.discardPile];
+      let reshuffleSeq = game.reshuffleSeq ?? 0;
       for (const p of players) {
         const drawnRes = drawCardsFromPiles(drawPile, discardPile, 1, rng);
+        if (drawnRes.reshuffled) reshuffleSeq += 1;
         drawPile = drawnRes.drawPile;
         discardPile = drawnRes.discardPile;
         p.hand.push(...drawnRes.drawn);
         p.calledUno = false;
       }
-      game = { ...game, drawPile, discardPile };
+      game = { ...game, drawPile, discardPile, reshuffleSeq };
       log = makeLog('disruption_draw_all');
     }
   }
+
+  const nextRoundStats = cloneRoundStats(players, game.roundStats);
+  syncMaxHandSizes(players, nextRoundStats);
 
   return {
     players,
@@ -134,6 +247,7 @@ function applyChaosTick(
       ...game,
       activeDisruption,
       turnsUntilDisruption: turnsUntil,
+      roundStats: nextRoundStats,
       lastActionSummary: log ?? game.lastActionSummary,
     },
     sfx,
@@ -235,6 +349,11 @@ export function startNewGame(
     turnsUntilDisruption: rules.chaosMode ? 6 : 0,
     turnSeq: 1,
     turnDeadlineMs: computeDeadline(rules),
+    paused: false,
+    pausedRemainingMs: null,
+    reshuffleSeq: 0,
+    roundStats: createInitialRoundStats(players),
+    wonByJumpIn: false,
     lastActionSummary: log,
   };
 
@@ -331,6 +450,13 @@ export function playCard(
 
   let drawPile = [...gameInput.drawPile];
   let discardPile = [...gameInput.discardPile, card];
+  let reshuffleSeq = gameInput.reshuffleSeq ?? 0;
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
+  if (card.value === 'draw2') {
+    roundStats[player.id].penaltiesDealt += 2;
+  } else if (card.value === 'wild4') {
+    roundStats[player.id].penaltiesDealt += 4;
+  }
   let direction = gameInput.direction;
   let pendingDraw = gameInput.pendingDraw;
   let pendingDrawType = gameInput.pendingDrawType;
@@ -378,6 +504,8 @@ export function playCard(
         winnerId,
         winningTeam: scoring.winningTeam,
         lastRoundPoints: scoring.lastRoundPoints,
+        reshuffleSeq,
+        roundStats,
         turnSeq: gameInput.turnSeq + 1,
         turnDeadlineMs: null,
         lastActionSummary: log,
@@ -420,6 +548,7 @@ export function playCard(
     } else {
       const victimIdx = nextPlayerIndex(playerIdx, direction, players.length, 1);
       const res = drawCardsFromPiles(drawPile, discardPile, pendingDraw, rng);
+      if (res.reshuffled) reshuffleSeq += 1;
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
@@ -512,6 +641,8 @@ export function playCard(
     nextIdx = nextPlayerIndex(playerIdx, direction, players.length, 1);
   }
 
+  syncMaxHandSizes(players, roundStats);
+
   const result: EngineResult = {
     players,
     game: {
@@ -519,6 +650,8 @@ export function playCard(
       phase,
       drawPile,
       discardPile,
+      reshuffleSeq,
+      roundStats,
       activeColor,
       direction,
       currentPlayerIndex: nextIdx,
@@ -628,6 +761,9 @@ export function chooseSwapTarget(
     target: players[targetIdx].displayName,
   });
 
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
+  syncMaxHandSizes(players, roundStats);
+
   return {
     players,
     game: {
@@ -635,6 +771,7 @@ export function chooseSwapTarget(
       phase: 'playing',
       currentPlayerIndex: nextIdx,
       unoVulnerablePlayerId: null,
+      roundStats,
       turnSeq: gameInput.turnSeq + 1,
       turnDeadlineMs: computeDeadline(rules),
       lastActionSummary: log,
@@ -664,6 +801,8 @@ export function respondToWild4(
   const players = clonePlayers(playersInput);
   let drawPile = [...gameInput.drawPile];
   let discardPile = [...gameInput.discardPile];
+  let reshuffleSeq = gameInput.reshuffleSeq ?? 0;
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
   let nextIdx = victimIdx;
   let sfx = 'penalty';
   let log: GameLogEntry;
@@ -672,6 +811,7 @@ export function respondToWild4(
 
   if (action === 'accept') {
     const res = drawCardsFromPiles(drawPile, discardPile, gameInput.pendingDraw * drawMult, rng);
+    if (res.reshuffled) reshuffleSeq += 1;
     drawPile = res.drawPile;
     discardPile = res.discardPile;
     players[victimIdx].hand.push(...res.drawn);
@@ -689,10 +829,12 @@ export function respondToWild4(
     if (gameInput.wild4Bluff && culpritIdx !== -1) {
       // Challenger wins: culprit draws pendingDraw (4), challenger keeps turn
       const res = drawCardsFromPiles(drawPile, discardPile, gameInput.pendingDraw * drawMult, rng);
+      if (res.reshuffled) reshuffleSeq += 1;
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[culpritIdx].hand.push(...res.drawn);
       players[culpritIdx].calledUno = false;
+      roundStats[players[victimIdx].id].challengeWins += 1;
       nextIdx = victimIdx;
       sfx = 'challenge';
       log = makeLog('challenge_won', {
@@ -708,6 +850,7 @@ export function respondToWild4(
         (gameInput.pendingDraw + 2) * drawMult,
         rng,
       );
+      if (res.reshuffled) reshuffleSeq += 1;
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
@@ -720,6 +863,8 @@ export function respondToWild4(
     }
   }
 
+  syncMaxHandSizes(players, roundStats);
+
   return {
     players,
     game: {
@@ -727,6 +872,8 @@ export function respondToWild4(
       phase: 'playing',
       drawPile,
       discardPile,
+      reshuffleSeq,
+      roundStats,
       currentPlayerIndex: nextIdx,
       pendingDraw: 0,
       pendingDrawType: null,
@@ -762,6 +909,8 @@ export function drawCard(
   const players = clonePlayers(playersInput);
   const player = players[playerIdx];
   const drawMult = gameInput.activeDisruption?.type === 'double_draw' ? 2 : 1;
+  let reshuffleSeq = gameInput.reshuffleSeq ?? 0;
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
 
   // Accepting a pending stacked penalty (+2 / +4)
   if (gameInput.pendingDraw > 0) {
@@ -771,8 +920,10 @@ export function drawCard(
       gameInput.pendingDraw * drawMult,
       rng,
     );
+    if (res.reshuffled) reshuffleSeq += 1;
     player.hand.push(...res.drawn);
     player.calledUno = false;
+    syncMaxHandSizes(players, roundStats);
     const nextIdx = nextPlayerIndex(playerIdx, gameInput.direction, players.length, 1);
     const log = makeLog('drew_penalty', { player: player.displayName, count: res.drawn.length });
 
@@ -783,6 +934,8 @@ export function drawCard(
           ...gameInput,
           drawPile: res.drawPile,
           discardPile: res.discardPile,
+          reshuffleSeq,
+          roundStats,
           currentPlayerIndex: nextIdx,
           pendingDraw: 0,
           pendingDrawType: null,
@@ -807,6 +960,7 @@ export function drawCard(
 
   const normalCount = rules.drawUntilPlayable ? 1 : drawMult;
   const res = drawCardsFromPiles(gameInput.drawPile, gameInput.discardPile, normalCount, rng);
+  if (res.reshuffled) reshuffleSeq += 1;
   if (res.drawn.length === 0) {
     // Deck completely exhausted — pass turn gracefully
     const nextIdx = nextPlayerIndex(playerIdx, gameInput.direction, players.length, 1);
@@ -817,6 +971,8 @@ export function drawCard(
         ...gameInput,
         drawPile: res.drawPile,
         discardPile: res.discardPile,
+        reshuffleSeq,
+        roundStats,
         currentPlayerIndex: nextIdx,
         hasDrawnThisTurn: false,
         lastDrawnCardId: null,
@@ -833,6 +989,7 @@ export function drawCard(
   const drawnCard = res.drawn[res.drawn.length - 1];
   player.hand.push(...res.drawn);
   player.calledUno = false;
+  syncMaxHandSizes(players, roundStats);
 
   const topCard = res.discardPile[res.discardPile.length - 1];
   const bannedColor =
@@ -851,6 +1008,8 @@ export function drawCard(
         ...gameInput,
         drawPile: res.drawPile,
         discardPile: res.discardPile,
+        reshuffleSeq,
+        roundStats,
         currentPlayerIndex: playerIdx,
         hasDrawnThisTurn: false,
         lastDrawnCardId: isPlayable ? drawnCard.id : null,
@@ -873,6 +1032,8 @@ export function drawCard(
         ...gameInput,
         drawPile: res.drawPile,
         discardPile: res.discardPile,
+        reshuffleSeq,
+        roundStats,
         currentPlayerIndex: playerIdx,
         hasDrawnThisTurn: true,
         lastDrawnCardId: drawnCard.id,
@@ -895,6 +1056,8 @@ export function drawCard(
         ...gameInput,
         drawPile: res.drawPile,
         discardPile: res.discardPile,
+        reshuffleSeq,
+        roundStats,
         currentPlayerIndex: nextIdx,
         hasDrawnThisTurn: false,
         lastDrawnCardId: null,
@@ -1010,6 +1173,9 @@ export function playCards(
   const player = players[playerIdx];
   player.hand = player.hand.filter((c) => !uniqueIds.has(c.id));
 
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
+  roundStats[player.id].maxCombo = Math.max(roundStats[player.id].maxCombo, selectedCards.length);
+
   const discardPile = [...gameInput.discardPile, ...selectedCards];
   const lastCard = selectedCards[selectedCards.length - 1];
   const activeColor = lastCard.color as CardColor;
@@ -1035,6 +1201,7 @@ export function playCards(
         winnerId: player.id,
         winningTeam: scoring.winningTeam,
         lastRoundPoints: scoring.lastRoundPoints,
+        roundStats,
         turnSeq: gameInput.turnSeq + 1,
         turnDeadlineMs: null,
         lastActionSummary: log,
@@ -1092,6 +1259,8 @@ export function playCards(
     }
   }
 
+  syncMaxHandSizes(players, roundStats);
+
   return applyChaosTick(
     {
       players,
@@ -1100,6 +1269,7 @@ export function playCards(
         phase,
         discardPile,
         activeColor,
+        roundStats,
         currentPlayerIndex: nextIdx,
         hasDrawnThisTurn: false,
         lastDrawnCardId: null,
@@ -1170,7 +1340,12 @@ export function jumpInCard(
   };
 
   const res = playCard(playersInput, adjustedGame, rules, playerId, cardId, undefined, rng);
-  if (res.game.phase !== 'finished') {
+  const roundStats = cloneRoundStats(res.players, res.game.roundStats);
+  roundStats[playerId].jumpIns += 1;
+  res.game.roundStats = roundStats;
+  if (res.game.phase === 'finished') {
+    res.game.wonByJumpIn = true;
+  } else {
     const log = makeLog('played_jump_in', {
       player: jumper.displayName,
       color: card.color,
@@ -1270,8 +1445,13 @@ export function catchUno(
   }
 
   const res = drawCardsFromPiles(gameInput.drawPile, gameInput.discardPile, 2, rng);
+  const reshuffleSeq = (gameInput.reshuffleSeq ?? 0) + (res.reshuffled ? 1 : 0);
   target.hand.push(...res.drawn);
   target.calledUno = false;
+
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
+  roundStats[catcherId].unoCatches += 1;
+  syncMaxHandSizes(players, roundStats);
 
   const log = makeLog('caught_uno', {
     catcher: catcher.displayName,
@@ -1285,6 +1465,8 @@ export function catchUno(
       ...gameInput,
       drawPile: res.drawPile,
       discardPile: res.discardPile,
+      reshuffleSeq,
+      roundStats,
       unoVulnerablePlayerId: null,
       lastActionSummary: log,
     },
@@ -1346,6 +1528,11 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       turnsUntilDisruption: g.turnsUntilDisruption ?? 0,
       turnSeq: g.turnSeq,
       turnDeadlineMs: g.turnDeadlineMs,
+      paused: Boolean(g.paused),
+      pausedRemainingMs: g.pausedRemainingMs ?? null,
+      recentDiscards: g.discardPile.slice(-8),
+      reshuffleSeq: g.reshuffleSeq ?? 0,
+      matchAwards: g.phase === 'finished' ? computeMatchAwards(room.players, g) : [],
       lastActionSummary: g.lastActionSummary,
     };
 
@@ -1378,6 +1565,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     teamScores: room.teamScores ?? { A: 0, B: 0 },
     matchWinnerId: room.matchWinnerId ?? null,
     matchWinnerTeam: room.matchWinnerTeam ?? null,
+    newlyUnlockedAchievements: room.roundUnlockedByUser?.[viewerId] ?? [],
     myPlayerId: viewerId,
     myHand: viewerSeat ? viewerSeat.hand : [],
     partnerId,

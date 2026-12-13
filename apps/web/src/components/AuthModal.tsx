@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { AuthUser, CardBackSkin } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
 
@@ -145,31 +146,49 @@ export function AuthModal({
 
         {/* Persistent Stats Strip for Registered Users */}
         {user && !user.isGuest && user.stats && (
-          <div className="mb-4 grid grid-cols-4 gap-1.5 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/10 p-2.5 text-center">
-            <div>
-              <div className="font-display text-base font-black text-white tabular-nums">
-                {user.stats.gamesPlayed}
+          <div className="mb-4 space-y-2">
+            <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/10 p-2.5 text-center">
+              <div>
+                <div className="font-display text-base font-black text-white tabular-nums">
+                  {user.stats.gamesPlayed}
+                </div>
+                <div className="text-[10px] text-slate-300">{t('statGames')}</div>
               </div>
-              <div className="text-[10px] text-slate-300">{t('statGames')}</div>
-            </div>
-            <div>
-              <div className="font-display text-base font-black text-[#ffbe3d] tabular-nums">
-                {user.stats.gamesWon}
+              <div>
+                <div className="font-display text-base font-black text-[#ffbe3d] tabular-nums">
+                  {user.stats.gamesWon}
+                </div>
+                <div className="text-[10px] text-slate-300">{t('statWins')}</div>
               </div>
-              <div className="text-[10px] text-slate-300">{t('statWins')}</div>
-            </div>
-            <div>
-              <div className="font-display text-base font-black text-[#28d4f0] tabular-nums">
-                {winRate}%
+              <div>
+                <div className="font-display text-base font-black text-[#28d4f0] tabular-nums">
+                  {winRate}%
+                </div>
+                <div className="text-[10px] text-slate-300">{t('statWinRate')}</div>
               </div>
-              <div className="text-[10px] text-slate-300">{t('statWinRate')}</div>
-            </div>
-            <div>
-              <div className="font-display text-base font-black text-emerald-300 tabular-nums">
-                {user.stats.bestStreak}
+              <div>
+                <div className="font-display text-base font-black text-emerald-300 tabular-nums">
+                  {user.stats.bestStreak}
+                </div>
+                <div className="text-[10px] text-slate-300">{t('statStreak')}</div>
               </div>
-              <div className="text-[10px] text-slate-300">{t('statStreak')}</div>
             </div>
+
+            {user.stats.achievements && user.stats.achievements.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                {ACHIEVEMENTS_LIST.filter((a) => user.stats?.achievements?.includes(a.id)).map(
+                  (a) => (
+                    <span
+                      key={a.id}
+                      title={t(a.titleKey)}
+                      className="rounded-lg bg-[#ffbe3d]/15 px-2 py-0.5 text-xs font-bold text-[#ffbe3d]"
+                    >
+                      {a.icon} {t(a.titleKey)}
+                    </span>
+                  ),
+                )}
+              </div>
+            )}
           </div>
         )}
 

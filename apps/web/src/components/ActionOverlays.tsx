@@ -1,5 +1,6 @@
 import type { CardColor, SanitizedPlayerSeat } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { usePreferences } from '../lib/preferences.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 
 const WILD_COLORS: Array<{
@@ -7,6 +8,7 @@ const WILD_COLORS: Array<{
   bg: string;
   corner: string;
   shape: string;
+  code: string;
   labelKey: string;
 }> = [
   {
@@ -14,6 +16,7 @@ const WILD_COLORS: Array<{
     bg: 'bg-gradient-to-br from-[#ff3b30] to-[#b91c1c]',
     corner: 'rounded-tl-full',
     shape: '◆',
+    code: 'R',
     labelKey: 'colorRed',
   },
   {
@@ -21,6 +24,7 @@ const WILD_COLORS: Array<{
     bg: 'bg-gradient-to-bl from-[#38a3ff] to-[#00449e]',
     corner: 'rounded-tr-full',
     shape: '■',
+    code: 'B',
     labelKey: 'colorBlue',
   },
   {
@@ -28,6 +32,7 @@ const WILD_COLORS: Array<{
     bg: 'bg-gradient-to-tr from-[#ffe23b] to-[#d97706] text-[#111827]',
     corner: 'rounded-bl-full',
     shape: '★',
+    code: 'Y',
     labelKey: 'colorYellow',
   },
   {
@@ -35,6 +40,7 @@ const WILD_COLORS: Array<{
     bg: 'bg-gradient-to-tl from-[#5de04c] to-[#15803d]',
     corner: 'rounded-br-full',
     shape: '▲',
+    code: 'G',
     labelKey: 'colorGreen',
   },
 ];
@@ -46,6 +52,7 @@ interface WildColorModalProps {
 
 export function WildColorModal({ open, onSelect }: WildColorModalProps) {
   const { t } = useI18n();
+  const { colorblindMode } = usePreferences();
   if (!open) return null;
 
   return (
@@ -64,7 +71,9 @@ export function WildColorModal({ open, onSelect }: WildColorModalProps) {
               onClick={() => onSelect(item.color)}
               className={`flex flex-col items-center justify-center gap-0.5 border-2 border-white/90 font-display text-sm font-black shadow-inner transition-transform duration-150 hover:scale-105 ${item.bg} ${item.corner}`}
             >
-              <span className="text-lg">{item.shape}</span>
+              <span className={colorblindMode ? 'text-xl font-black' : 'text-lg'}>
+                {colorblindMode ? `${item.code} ${item.shape}` : item.shape}
+              </span>
               <span>{t(item.labelKey)}</span>
             </button>
           ))}

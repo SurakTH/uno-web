@@ -142,6 +142,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       };
       await saveAccount(account);
 
+      const stats = await loadUserStats(id);
       const user: AuthUser = {
         id,
         username: rawUsername,
@@ -149,6 +150,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         avatar,
         cardBack,
         isGuest: false,
+        stats,
       };
       const token = crypto.randomBytes(32).toString('hex');
       await saveSession(token, user, config.accountSessionTtlSeconds);
@@ -168,6 +170,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         return;
       }
 
+      const stats = await loadUserStats(account.id);
       const user: AuthUser = {
         id: account.id,
         username: account.username,
@@ -175,6 +178,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         avatar: account.avatar,
         cardBack: account.cardBack ?? 'classic',
         isGuest: false,
+        stats,
       };
       const token = crypto.randomBytes(32).toString('hex');
       await saveSession(token, user, config.accountSessionTtlSeconds);

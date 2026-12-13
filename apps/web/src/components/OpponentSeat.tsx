@@ -1,4 +1,4 @@
-import type { EmoteBurst, SanitizedPlayerSeat } from '@uno/shared';
+import type { EmoteBurst, SanitizedPlayerSeat, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
@@ -9,6 +9,7 @@ interface OpponentSeatProps {
   isVulnerable: boolean;
   isSpectator: boolean;
   emotes: EmoteBurst[];
+  taunts?: TauntBurst[];
   fanSide?: 'top' | 'left' | 'right';
   compact?: boolean;
   gameMode?: 'ffa' | 'team2v2';
@@ -21,6 +22,7 @@ export function OpponentSeat({
   isVulnerable,
   isSpectator,
   emotes,
+  taunts = [],
   fanSide = 'top',
   compact = false,
   gameMode = 'ffa',
@@ -44,6 +46,14 @@ export function OpponentSeat({
             className="animate-emote-float pointer-events-none absolute -top-5 left-3 z-30 text-2xl drop-shadow-lg"
           >
             {em.emoji}
+          </div>
+        ))}
+        {taunts.map((ta) => (
+          <div
+            key={ta.id}
+            className="animate-taunt-pop pointer-events-none absolute -top-9 left-0 z-30 whitespace-nowrap rounded-xl border-2 border-[#0b0d12] bg-white px-2.5 py-0.5 text-[11px] font-black text-[#0b0d12] shadow-lg"
+          >
+            {t(ta.phraseKey)}
           </div>
         ))}
 
@@ -176,6 +186,17 @@ export function OpponentSeat({
           className="animate-emote-float pointer-events-none absolute -top-7 left-6 z-30 text-3xl drop-shadow-lg"
         >
           {em.emoji}
+        </div>
+      ))}
+
+      {/* Comic Taunt Speech Bubble */}
+      {taunts.map((ta) => (
+        <div
+          key={ta.id}
+          className="animate-taunt-pop pointer-events-none absolute -top-11 left-0 z-30 whitespace-nowrap rounded-2xl border-2 border-[#0b0d12] bg-white px-3 py-1 text-xs font-black text-[#0b0d12] shadow-xl"
+        >
+          {t(ta.phraseKey)}
+          <span className="absolute -bottom-1.5 left-4 h-2.5 w-2.5 rotate-45 border-r-2 border-b-2 border-[#0b0d12] bg-white" />
         </div>
       ))}
 

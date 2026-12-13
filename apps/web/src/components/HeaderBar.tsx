@@ -9,22 +9,27 @@ interface HeaderBarProps {
   muted: boolean;
   onToggleMute: () => void;
   onOpenAuth: () => void;
+  onGoHome?: () => void;
 }
 
-export function HeaderBar({ user, muted, onToggleMute, onOpenAuth }: HeaderBarProps) {
+export function HeaderBar({ user, muted, onToggleMute, onOpenAuth, onGoHome }: HeaderBarProps) {
   const { lang, setLang, t } = useI18n();
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/20 bg-[#10131e]/85 backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-        <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onGoHome}
+          className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-90"
+        >
           <div className="flex h-9 w-9 -rotate-6 items-center justify-center rounded-xl border-2 border-white bg-gradient-to-br from-[#ff3b30] to-[#b91c1c] font-display text-xs font-black text-[#ffd426] shadow-md">
             UNO
           </div>
           <span className="font-display text-lg font-black tracking-tight text-white">
             {t('brand')}
           </span>
-        </div>
+        </button>
 
         <div className="flex items-center gap-2">
           {/* Segmented TH/EN toggle */}

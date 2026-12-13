@@ -1,19 +1,34 @@
 import { useState } from 'react';
-import { Music, Volume2, VolumeX } from 'lucide-react';
+import { Eye, Music, Palette, Volume2, VolumeX } from 'lucide-react';
 import { useI18n } from '../i18n/index.tsx';
-import { soundEngine } from '../lib/sound.ts';
+import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
+import { soundEngine, type BgmStyle } from '../lib/sound.ts';
 
 interface AudioPopoverProps {
   muted: boolean;
   onToggleMute: () => void;
 }
 
+const BGM_STYLES: Array<{ id: BgmStyle; labelKey: string }> = [
+  { id: 'lofi', labelKey: 'bgmStyleLofi' },
+  { id: 'arcade', labelKey: 'bgmStyleArcade' },
+  { id: 'lounge', labelKey: 'bgmStyleLounge' },
+];
+
+const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string; dot: string }> = [
+  { id: 'neon', labelKey: 'themeNeon', dot: 'bg-gradient-to-br from-[#ff3b30] to-[#ffbe3d]' },
+  { id: 'emerald', labelKey: 'themeEmerald', dot: 'bg-gradient-to-br from-[#22c55e] to-[#065f46]' },
+  { id: 'midnight', labelKey: 'themeMidnight', dot: 'bg-gradient-to-br from-[#1e293b] to-[#020617]' },
+];
+
 export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
   const { t } = useI18n();
+  const { arenaTheme, setArenaTheme, colorblindMode, setColorblindMode } = usePreferences();
   const [open, setOpen] = useState(false);
   const [sfxVol, setSfxVol] = useState(() => Math.round(soundEngine.getSfxVolume() * 100));
   const [bgmVol, setBgmVol] = useState(() => Math.round(soundEngine.getBgmVolume() * 100));
   const [bgmOn, setBgmOn] = useState(() => soundEngine.isBgmEnabled());
+  const [bgmStyle, setBgmStyle] = useState<BgmStyle>(() => soundEngine.getBgmStyle());
 
   return (
     <div className="relative">
@@ -32,7 +47,7 @@ export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
       </button>
 
       {open && (
-        <div className="absolute top-11 right-0 z-50 w-64 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-4 text-sm shadow-2xl backdrop-blur-xl">
+        <div className="absolute top-11 right-0 z-50 w-72 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-4 text-sm shadow-2xl backdrop-blur-xl">
           <div className="mb-3 flex items-center justify-between">
             <span className="font-display font-bold text-white">{t('audioMixerTitle')}</span>
             <button
@@ -47,6 +62,7 @@ export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
           </div>
 
           <div className="space-y-3">
+            {/* SFX Volume */}
             <div>
               <div className="mb-1 flex justify-between text-xs text-slate-300">
                 <span>{t('sfxVolume')}</span>
@@ -66,6 +82,7 @@ export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
               />
             </div>
 
+            {/* BGM Toggle + Volume + 3 Styles */}
             <div className="border-t border-white/10 pt-2.5">
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
@@ -99,6 +116,67 @@ export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
                 }}
                 className="w-full accent-[#28d4f0] disabled:opacity-40"
               />
+              <div className="mt-2 grid grid-cols-3 gap-1">
+                {BGM_STYLES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setBgmStyle(s.id);
+                      soundEngine.setBgmStyle(s.id);
+                    }}
+                    className={`rounded-lg py-1 text-[11px] font-bold transition-colors ${
+                      bgmStyle === s.id
+                        ? 'bg-[#28d4f0] text-[#0b0d12]'
+                        : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    {t(s.labelKey)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Arena Theme */}
+            <div className="border-t border-white/10 pt-2.5">
+              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Palette className="h-3.5 w-3.5 text-[#ffbe3d]" />
+                <span>{t('arenaThemeLabel')}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {ARENA_THEMES.map((th) => (
+                  <button
+                    key={th.id}
+                    type="button"
+                    onClick={() => setArenaTheme(th.id)}
+                    className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition-colors ${
+                      arenaTheme === th.id
+                        ? 'border border-[#ffbe3d] bg-[#ffbe3d]/20 text-white'
+                        : 'border border-transparent bg-white/10 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    <span className={`h-2.5 w-2.5 rounded-full ${th.dot}`} />
+                    <span>{t(th.labelKey)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Colorblind High-Contrast Mode */}
+            <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Eye className="h-3.5 w-3.5 text-emerald-400" />
+                <span>{t('colorblindLabel')}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setColorblindMode(!colorblindMode)}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-black ${
+                  colorblindMode ? 'bg-emerald-400 text-[#0b0d12]' : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                {colorblindMode ? t('ruleOn') : t('ruleOff')}
+              </button>
             </div>
           </div>
         </div>

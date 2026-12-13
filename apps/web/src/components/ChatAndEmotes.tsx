@@ -4,12 +4,23 @@ import type { ChatMessage, GameLogEntry } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 
 const QUICK_EMOTES = ['😂', '😱', '🔥', '👏', '😭', 'GG'];
+const QUICK_TAUNTS = [
+  'taunt_sorry',
+  'taunt_no_plus4',
+  'taunt_safe',
+  'taunt_watch_out',
+  'taunt_hurry',
+  'taunt_nice',
+  'taunt_uno_soon',
+  'taunt_revenge',
+];
 
 interface ChatAndEmotesProps {
   chat: ChatMessage[];
   eventLog: GameLogEntry[];
   onSendChat: (text: string) => Promise<void>;
   onSendEmote?: (emoji: string) => Promise<void>;
+  onSendTaunt?: (phraseKey: string) => Promise<void>;
   inlineLobby?: boolean;
 }
 
@@ -18,6 +29,7 @@ export function ChatAndEmotes({
   eventLog,
   onSendChat,
   onSendEmote,
+  onSendTaunt,
   inlineLobby = false,
 }: ChatAndEmotesProps) {
   const { t } = useI18n();
@@ -147,20 +159,45 @@ export function ChatAndEmotes({
           </button>
 
           {openEmotes && (
-            <div className="absolute top-11 right-0 z-50 flex items-center gap-1 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-1.5 shadow-2xl backdrop-blur-xl">
-              {QUICK_EMOTES.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => {
-                    void onSendEmote(emoji);
-                    setOpenEmotes(false);
-                  }}
-                  className="flex h-9 min-w-9 items-center justify-center rounded-xl px-1.5 text-lg transition-transform hover:scale-125 hover:bg-white/10"
-                >
-                  {emoji}
-                </button>
-              ))}
+            <div className="absolute top-11 right-0 z-50 w-64 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-2 shadow-2xl backdrop-blur-xl">
+              <div className="flex items-center justify-between gap-1">
+                {QUICK_EMOTES.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      void onSendEmote(emoji);
+                      setOpenEmotes(false);
+                    }}
+                    className="flex h-9 min-w-9 items-center justify-center rounded-xl px-1.5 text-lg transition-transform hover:scale-125 hover:bg-white/10"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+
+              {onSendTaunt && (
+                <div className="mt-2 border-t border-white/15 pt-2">
+                  <div className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {t('tauntsLabel')}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {QUICK_TAUNTS.map((phraseKey) => (
+                      <button
+                        key={phraseKey}
+                        type="button"
+                        onClick={() => {
+                          void onSendTaunt(phraseKey);
+                          setOpenEmotes(false);
+                        }}
+                        className="truncate rounded-xl border border-white/10 bg-white/5 px-2 py-1.5 text-left text-[11px] font-bold text-white transition-colors hover:border-[#ffbe3d] hover:bg-[#ffbe3d]/15"
+                      >
+                        {t(phraseKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

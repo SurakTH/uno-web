@@ -1,0 +1,491 @@
+import React, { useEffect, useState } from 'react';
+import { Award, Check, Eye, Lock, LogOut, Palette, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
+import type { AuthUser, CardBackSkin } from '@uno/shared';
+import { useI18n } from '../i18n/index.tsx';
+import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
+import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
+import { AvatarPortrait } from './AvatarPortrait.tsx';
+import { UnoCard } from './UnoCard.tsx';
+
+const AVATARS = ['🦊', '🐼', '🐯', '🦁', '🐸', '🐙', '🦄', '👾'];
+const CARD_BACK_SKINS: Array<{ id: CardBackSkin; labelKey: string }> = [
+  { id: 'classic', labelKey: 'skinClassic' },
+  { id: 'gold', labelKey: 'skinGold' },
+  { id: 'cyber', labelKey: 'skinCyber' },
+  { id: 'sakura', labelKey: 'skinSakura' },
+  { id: 'galaxy', labelKey: 'skinGalaxy' },
+];
+const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string }> = [
+  { id: 'neon', labelKey: 'themeNeon' },
+  { id: 'emerald', labelKey: 'themeEmerald' },
+  { id: 'midnight', labelKey: 'themeMidnight' },
+];
+
+interface AccountViewProps {
+  user: AuthUser | null;
+  onUpdateProfile: (payload: {
+    displayName?: string;
+    avatar?: string;
+    cardBack?: CardBackSkin;
+  }) => Promise<unknown>;
+  onLogin: (username: string, password: string) => Promise<unknown>;
+  onRegister: (payload: {
+    username: string;
+    password: string;
+    displayName?: string;
+    avatar?: string;
+    cardBack?: CardBackSkin;
+  }) => Promise<unknown>;
+  onLogout: () => Promise<void>;
+}
+
+export function AccountView({
+  user,
+  onUpdateProfile,
+  onLogin,
+  onRegister,
+  onLogout,
+}: AccountViewProps) {
+  const { t } = useI18n();
+  const { arenaTheme, setArenaTheme, colorblindMode, setColorblindMode } = usePreferences();
+
+  const [section, setSection] = useState<'customize' | 'achievements' | 'security'>('customize');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+
+  const [displayName, setDisplayName] = useState(user?.displayName ?? '');
+  const [avatar, setAvatar] = useState(user?.avatar ?? '🦊');
+  const [cardBack, setCardBack] = useState<CardBackSkin>(user?.cardBack ?? 'classic');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [savedToast, setSavedToast] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setDisplayName(user.displayName);
+      setAvatar(user.avatar);
+      setCardBack(user.cardBack ?? 'classic');
+    }
+  }, [user]);
+
+  const mapError = (msg: string) => {
+    if (msg === 'USERNAME_INVALID') return t('errUsernameInvalid');
+    if (msg === 'PASSWORD_INVALID') return t('errPasswordInvalid');
+    if (msg === 'USERNAME_TAKEN') return t('errUsernameTaken');
+    if (msg === 'INVALID_CREDENTIALS') return t('errInvalidCreds');
+    return msg;
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await onUpdateProfile({
+        displayName: displayName.trim() || user?.displayName,
+        avatar,
+        cardBack,
+      });
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 2000);
+    } catch (err) {
+      setError(mapError((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      if (authMode === 'login') {
+        await onLogin(username, password);
+      } else {
+        await onRegister({
+          username,
+          password,
+          displayName: displayName.trim() || username,
+          avatar,
+          cardBack,
+        });
+      }
+      setUsername('');
+      setPassword('');
+      setSection('customize');
+    } catch (err) {
+      setError(mapError((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlockedSet = new Set(user?.stats?.achievements ?? []);
+  const winRate =
+    user?.stats && user.stats.gamesPlayed > 0
+      ? Math.round((user.stats.gamesWon / user.stats.gamesPlayed) * 100)
+      : 0;
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-12">
+      {/* Left Profile Summary Card */}
+      <aside className="flex flex-col justify-between rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-6 shadow-2xl backdrop-blur-xl lg:col-span-4">
+        <div>
+          <div className="flex flex-col items-center text-center">
+            <AvatarPortrait avatar={user?.avatar ?? avatar} size="lg" className="ring-4 ring-[#ffbe3d]/60" />
+            <h2 className="mt-3 font-display text-2xl font-black text-white">
+              {user?.displayName ?? '...'}
+            </h2>
+            {user?.isGuest ? (
+              <span className="mt-1 rounded-full border border-white/20 bg-white/10 px-3 py-0.5 text-xs font-bold text-slate-200">
+                {t('guestBadge')}
+              </span>
+            ) : (
+              <span className="mt-1 flex items-center gap-1 rounded-full border border-[#28d4f0]/40 bg-[#28d4f0]/15 px-3 py-0.5 text-xs font-bold text-[#28d4f0]">
+                <UserCheck className="h-3.5 w-3.5" />@{user?.username}
+              </span>
+            )}
+          </div>
+
+          {/* 4-KPI Stat Grid */}
+          <div className="mt-5 grid grid-cols-2 gap-2.5">
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center">
+              <div className="font-display text-xl font-black text-white tabular-nums">
+                {user?.stats?.gamesPlayed ?? 0}
+              </div>
+              <div className="text-xs text-slate-300">{t('statGames')}</div>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center">
+              <div className="font-display text-xl font-black text-[#ffbe3d] tabular-nums">
+                {user?.stats?.gamesWon ?? 0}
+              </div>
+              <div className="text-xs text-slate-300">{t('statWins')}</div>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center">
+              <div className="font-display text-xl font-black text-[#28d4f0] tabular-nums">
+                {winRate}%
+              </div>
+              <div className="text-xs text-slate-300">{t('statWinRate')}</div>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-center">
+              <div className="font-display text-xl font-black text-emerald-300 tabular-nums">
+                {user?.stats?.bestStreak ?? 0}
+              </div>
+              <div className="text-xs text-slate-300">{t('statStreak')}</div>
+            </div>
+          </div>
+
+          {user?.isGuest && (
+            <div className="mt-4 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/10 p-3 text-center text-xs font-medium text-[#ffbe3d]">
+              {t('guestStatsHint')}
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setSection('security');
+                }}
+                className="mt-2 block w-full rounded-xl bg-[#ffbe3d] py-1.5 font-display font-black text-[#0b0d12]"
+              >
+                {t('authTabRegister')}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {user && !user.isGuest && (
+          <button
+            type="button"
+            onClick={() => void onLogout()}
+            disabled={busy}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/5 py-2.5 text-sm font-bold text-slate-200 transition-colors hover:border-red-400 hover:bg-red-500/15 hover:text-red-200"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>{t('logoutBtn')}</span>
+          </button>
+        )}
+      </aside>
+
+      {/* Right Tabbed Workspace */}
+      <section className="rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl sm:p-6 lg:col-span-8">
+        <div className="mb-5 grid grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold sm:text-sm">
+          <button
+            type="button"
+            onClick={() => {
+              setSection('customize');
+              setError(null);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
+              section === 'customize'
+                ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{t('accTabCustomize')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSection('achievements');
+              setError(null);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
+              section === 'achievements'
+                ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Award className="h-3.5 w-3.5" />
+            <span>
+              {t('accTabAchievements')} ({unlockedSet.size}/{ACHIEVEMENTS_LIST.length})
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSection('security');
+              setError(null);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
+              section === 'security'
+                ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>{t('accTabSecurity')}</span>
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-400/50 bg-red-500/20 px-3.5 py-2.5 text-sm font-semibold text-red-200">
+            {error}
+          </div>
+        )}
+
+        {section === 'customize' && (
+          <form onSubmit={handleSaveProfile} className="space-y-5">
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-slate-300">
+                {t('displayNameLabel')}
+              </label>
+              <input
+                type="text"
+                maxLength={20}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full rounded-2xl border border-white/20 bg-black/45 px-4 py-2.5 text-base font-semibold text-white outline-none focus:border-[#ffbe3d]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-300">
+                {t('avatarLabel')}
+              </label>
+              <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-8">
+                {AVATARS.map((av) => (
+                  <button
+                    key={av}
+                    type="button"
+                    onClick={() => setAvatar(av)}
+                    className={`flex items-center justify-center rounded-2xl p-1.5 transition-transform ${
+                      avatar === av
+                        ? 'scale-105 bg-[#ffbe3d]/20 ring-2 ring-[#ffbe3d]'
+                        : 'opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <AvatarPortrait avatar={av} size="sm" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-300">
+                {t('cardBackLabel')}
+              </label>
+              <div className="grid grid-cols-5 gap-2">
+                {CARD_BACK_SKINS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setCardBack(s.id)}
+                    className={`flex flex-col items-center gap-1 rounded-2xl p-2 transition-transform ${
+                      cardBack === s.id
+                        ? 'scale-105 bg-[#ffbe3d]/20 ring-2 ring-[#ffbe3d]'
+                        : 'bg-white/5 opacity-80 hover:opacity-100'
+                    }`}
+                  >
+                    <UnoCard faceDown cardBack={s.id} size="xs" />
+                    <span className="text-[11px] font-bold text-slate-200">{t(s.labelKey)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2">
+              <div>
+                <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                  <Palette className="h-3.5 w-3.5 text-[#ffbe3d]" />
+                  <span>{t('arenaThemeLabel')}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {ARENA_THEMES.map((th) => (
+                    <button
+                      key={th.id}
+                      type="button"
+                      onClick={() => setArenaTheme(th.id)}
+                      className={`rounded-xl py-2 text-xs font-bold transition-colors ${
+                        arenaTheme === th.id
+                          ? 'bg-[#28d4f0] text-[#0b0d12]'
+                          : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                      }`}
+                    >
+                      {t(th.labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <Eye className="h-4 w-4 text-emerald-400" />
+                  <div>
+                    <div className="text-xs font-bold text-white">{t('colorblindLabel')}</div>
+                    <div className="text-[11px] text-slate-400">{t('colorblindDesc')}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setColorblindMode(!colorblindMode)}
+                  className={`rounded-lg px-3 py-1 text-xs font-black ${
+                    colorblindMode ? 'bg-emerald-400 text-[#0b0d12]' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {colorblindMode ? t('ruleOn') : t('ruleOff')}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.01] disabled:opacity-50"
+            >
+              {savedToast ? (
+                <>
+                  <Check className="h-5 w-5" />
+                  <span>{t('savedBtn')}</span>
+                </>
+              ) : (
+                <span>{t('saveGuestBtn')}</span>
+              )}
+            </button>
+          </form>
+        )}
+
+        {section === 'achievements' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ACHIEVEMENTS_LIST.map((ach) => {
+              const unlocked = unlockedSet.has(ach.id);
+              return (
+                <div
+                  key={ach.id}
+                  className={`flex items-start gap-3 rounded-2xl border p-3.5 transition-colors ${
+                    unlocked
+                      ? 'border-[#ffbe3d]/60 bg-[#ffbe3d]/12'
+                      : 'border-white/10 bg-white/5 opacity-60'
+                  }`}
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/45 text-2xl">
+                    {unlocked ? ach.icon : <Lock className="h-5 w-5 text-slate-400" />}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-black text-white">
+                      {t(ach.titleKey)}
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-300">{t(ach.descKey)}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {section === 'security' && (
+          <div className="space-y-4">
+            {!user?.isGuest && (
+              <div className="rounded-2xl border border-[#28d4f0]/40 bg-[#28d4f0]/10 p-4 text-sm text-cyan-100">
+                <div className="font-bold text-white">{t('signedInAs', { name: user?.username ?? '' })}</div>
+                <div className="mt-1 text-xs text-slate-200">{t('authHint')}</div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setError(null);
+                }}
+                className={`rounded-lg py-2 ${
+                  authMode === 'login' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
+                }`}
+              >
+                {t('authTabLogin')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setError(null);
+                }}
+                className={`rounded-lg py-2 ${
+                  authMode === 'register' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
+                }`}
+              >
+                {t('authTabRegister')}
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-slate-300">
+                  {t('usernameLabel')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full rounded-xl border border-white/20 bg-black/45 px-3.5 py-2.5 text-base text-white outline-none focus:border-[#ffbe3d]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-slate-300">
+                  {t('passwordLabel')}
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded-xl border border-white/20 bg-black/45 px-3.5 py-2.5 text-base text-white outline-none focus:border-[#ffbe3d]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-2xl border-2 border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] py-3 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.01] disabled:opacity-50"
+              >
+                {authMode === 'login' ? t('loginBtn') : t('registerBtn')}
+              </button>
+            </form>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -31,12 +31,56 @@ export interface ActiveDisruption {
   turnsRemaining: number;
 }
 
+export type AchievementId =
+  | 'first_win'
+  | 'streak_3'
+  | 'high_scorer'
+  | 'bluff_buster'
+  | 'combo_master'
+  | 'jump_in_winner'
+  | 'eagle_eye'
+  | 'veteran_10';
+
 export interface UserStats {
   gamesPlayed: number;
   gamesWon: number;
   currentStreak: number;
   bestStreak: number;
   highestRoundScore: number;
+  achievements?: AchievementId[];
+}
+
+export interface PlayerRoundStats {
+  penaltiesDealt: number;
+  unoCatches: number;
+  maxCombo: number;
+  maxHandSize: number;
+  challengeWins: number;
+  jumpIns: number;
+}
+
+export type MatchAwardId =
+  | 'award_villain'
+  | 'award_eagle'
+  | 'award_combo'
+  | 'award_comeback'
+  | 'award_ninja'
+  | 'award_detective';
+
+export interface MatchAward {
+  id: MatchAwardId;
+  playerId: string;
+  playerName: string;
+  playerAvatar: string;
+  value: number;
+}
+
+export interface TauntBurst {
+  id: string;
+  senderId: string;
+  senderName: string;
+  phraseKey: string;
+  timestamp: number;
 }
 
 export interface LeaderboardEntry {
@@ -136,6 +180,11 @@ export interface GameState {
   turnsUntilDisruption?: number;
   turnSeq: number;
   turnDeadlineMs: number | null;
+  paused?: boolean;
+  pausedRemainingMs?: number | null;
+  reshuffleSeq?: number;
+  roundStats?: Record<string, PlayerRoundStats>;
+  wonByJumpIn?: boolean;
   lastActionSummary: GameLogEntry | null;
 }
 
@@ -152,6 +201,7 @@ export interface RoomState {
   teamScores?: { A: number; B: number };
   matchWinnerId?: string | null;
   matchWinnerTeam?: 'A' | 'B' | null;
+  roundUnlockedByUser?: Record<string, AchievementId[]>;
   chat: ChatMessage[];
   eventLog: GameLogEntry[];
   createdAt: number;
@@ -210,6 +260,11 @@ export interface SanitizedGameState {
   turnsUntilDisruption: number;
   turnSeq: number;
   turnDeadlineMs: number | null;
+  paused: boolean;
+  pausedRemainingMs: number | null;
+  recentDiscards: Card[];
+  reshuffleSeq: number;
+  matchAwards: MatchAward[];
   lastActionSummary: GameLogEntry | null;
 }
 
@@ -226,6 +281,7 @@ export interface SanitizedRoomState {
   teamScores: { A: number; B: number };
   matchWinnerId: string | null;
   matchWinnerTeam: 'A' | 'B' | null;
+  newlyUnlockedAchievements: AchievementId[];
   myPlayerId: string;
   myHand: Card[];
   partnerId: string | null;
@@ -306,6 +362,7 @@ export interface ClientToServerEvents {
   'room:start': (cb?: (res: ActionResponse) => void) => void;
   'room:rematch': (cb?: (res: ActionResponse) => void) => void;
   'room:return_lobby': (cb?: (res: ActionResponse) => void) => void;
+  'room:toggle_pause': (cb?: (res: ActionResponse) => void) => void;
   'spectator:queue_next': (
     payload: { wantsToJoin: boolean },
     cb?: (res: ActionResponse) => void,
@@ -353,6 +410,10 @@ export interface ClientToServerEvents {
     payload: { emoji: string },
     cb?: (res: ActionResponse) => void,
   ) => void;
+  'taunt:send': (
+    payload: { phraseKey: string },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
 }
 
 export interface ServerToClientEvents {
@@ -360,6 +421,7 @@ export interface ServerToClientEvents {
   'room:closed': (payload: { reason: string }) => void;
   'chat:message': (msg: ChatMessage) => void;
   'emote:burst': (burst: EmoteBurst) => void;
+  'taunt:burst': (burst: TauntBurst) => void;
   'game:sfx': (payload: { sound: string }) => void;
   'session:taken_over': (payload: { message: string }) => void;
 }

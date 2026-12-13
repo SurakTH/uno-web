@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AuthUser } from '@uno/shared';
+import type { AuthUser, CardBackSkin } from '@uno/shared';
 import { authApi, getStoredToken, setStoredToken } from '../lib/api.ts';
 import { disconnectSocket } from '../lib/socket.ts';
 
@@ -52,8 +52,24 @@ export function useAuth() {
     return res;
   }, []);
 
+  const refreshMe = useCallback(async () => {
+    try {
+      const res = await authApi.me();
+      setUser(res.user);
+      setActiveRoomCode(res.activeRoomCode);
+    } catch {
+      // Ignore transient refresh errors
+    }
+  }, []);
+
   const register = useCallback(
-    async (payload: { username: string; password: string; displayName?: string; avatar?: string }) => {
+    async (payload: {
+      username: string;
+      password: string;
+      displayName?: string;
+      avatar?: string;
+      cardBack?: CardBackSkin;
+    }) => {
       disconnectSocket();
       const res = await authApi.register(payload);
       if (res.token) {
@@ -67,11 +83,14 @@ export function useAuth() {
     [],
   );
 
-  const updateProfile = useCallback(async (payload: { displayName?: string; avatar?: string }) => {
-    const res = await authApi.updateProfile(payload);
-    setUser(res.user);
-    return res.user;
-  }, []);
+  const updateProfile = useCallback(
+    async (payload: { displayName?: string; avatar?: string; cardBack?: CardBackSkin }) => {
+      const res = await authApi.updateProfile(payload);
+      setUser(res.user);
+      return res.user;
+    },
+    [],
+  );
 
   const logout = useCallback(async () => {
     await authApi.logout().catch(() => undefined);
@@ -92,6 +111,7 @@ export function useAuth() {
     activeRoomCode,
     setActiveRoomCode,
     loading,
+    refreshMe,
     login,
     register,
     updateProfile,

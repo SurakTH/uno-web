@@ -343,6 +343,30 @@ body {
   animation: confettiFall 2.6s linear infinite;
 }
 
+/* Comic Taunt Speech Bubble */
+@keyframes tauntPop {
+  0% { opacity: 0; transform: translateY(8px) scale(0.75); }
+  12% { opacity: 1; transform: translateY(0) scale(1.06); }
+  20% { transform: translateY(0) scale(1); }
+  85% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-10px) scale(0.95); }
+}
+.animate-taunt-pop {
+  animation: tauntPop 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Deck Reshuffle Animation */
+@keyframes deckShuffle {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  20% { transform: translateX(-8px) rotate(-6deg) scale(1.05); }
+  40% { transform: translateX(8px) rotate(6deg) scale(1.05); }
+  60% { transform: translateX(-6px) rotate(-4deg) scale(1.03); }
+  80% { transform: translateX(6px) rotate(4deg) scale(1.03); }
+}
+.animate-deck-shuffle {
+  animation: deckShuffle 0.85s ease-in-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

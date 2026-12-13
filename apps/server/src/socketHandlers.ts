@@ -93,6 +93,10 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
     wrap(cb, () => manager.returnToLobby(socket));
   });
 
+  socket.on('room:toggle_pause', (cb) => {
+    wrap(cb, () => manager.togglePause(socket));
+  });
+
   socket.on('spectator:queue_next', (payload, cb) => {
     wrap(cb, () => manager.toggleSpectatorQueue(socket, payload.wantsToJoin));
   });
@@ -147,6 +151,10 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
 
   socket.on('emote:send', (payload, cb) => {
     wrap(cb, () => manager.sendEmote(socket, payload.emoji));
+  });
+
+  socket.on('taunt:send', (payload, cb) => {
+    wrap(cb, () => manager.sendTaunt(socket, payload.phraseKey));
   });
 
   socket.on('disconnect', () => {

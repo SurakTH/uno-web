@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Check, Eye, HelpCircle, Link2, Lock, LogOut, Zap } from 'lucide-react';
-import type { Card, CardColor, EmoteBurst, SanitizedRoomState } from '@uno/shared';
+import { Bot, Check, Eye, HelpCircle, Link2, Lock, LogOut, Pause, Play, Zap } from 'lucide-react';
+import type { Card, CardColor, EmoteBurst, SanitizedRoomState, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { soundEngine } from '../lib/sound.ts';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
@@ -18,8 +18,10 @@ import { WinnerModal } from './WinnerModal.tsx';
 interface GameTableProps {
   room: SanitizedRoomState;
   emotes: EmoteBurst[];
+  taunts: TauntBurst[];
   muted: boolean;
   onToggleMute: () => void;
+  onTogglePause: () => Promise<void>;
   onPlayCard: (cardId: string, chosenColor?: CardColor) => Promise<void>;
   onPlayCards: (cardIds: string[], chosenColor?: CardColor) => Promise<void>;
   onJumpIn: (cardId: string) => Promise<void>;
@@ -37,6 +39,7 @@ interface GameTableProps {
   onLeaveRoom: () => Promise<void>;
   onSendChat: (text: string) => Promise<void>;
   onSendEmote: (emoji: string) => Promise<void>;
+  onSendTaunt: (phraseKey: string) => Promise<void>;
 }
 
 const COLOR_DOT: Record<CardColor, string> = {
@@ -49,8 +52,10 @@ const COLOR_DOT: Record<CardColor, string> = {
 export function GameTable({
   room,
   emotes,
+  taunts,
   muted,
   onToggleMute,
+  onTogglePause,
   onPlayCard,
   onPlayCards,
   onJumpIn,
@@ -68,6 +73,7 @@ export function GameTable({
   onLeaveRoom,
   onSendChat,
   onSendEmote,
+  onSendTaunt,
 }: GameTableProps) {
   const { lang, setLang, t } = useI18n();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -110,8 +116,14 @@ export function GameTable({
     return 'top';
   };
 
-  // Turn countdown timer + final 5s tick sound
+  // Turn countdown timer + final 5s tick sound (freezes when paused)
   useEffect(() => {
+    if (game?.paused) {
+      setSecondsLeft(
+        game.pausedRemainingMs !== null ? Math.max(0, Math.ceil(game.pausedRemainingMs / 1000)) : null,
+      );
+      return;
+    }
     if (!game?.turnDeadlineMs) {
       setSecondsLeft(null);
       return;
@@ -128,7 +140,7 @@ export function GameTable({
     update();
     const id = setInterval(update, 250);
     return () => clearInterval(id);
-  }, [game?.turnDeadlineMs, game?.turnSeq, isMyTurn]);
+  }, [game?.paused, game?.pausedRemainingMs, game?.turnDeadlineMs, game?.turnSeq, isMyTurn]);
 
   // "YOUR TURN!" flash banner + chime + mobile haptic + browser tab blink
   useEffect(() => {
@@ -223,7 +235,7 @@ export function GameTable({
         setRulesOpen(false);
         return;
       }
-      if (!game || game.phase === 'finished') return;
+      if (!game || game.phase === 'finished' || game.paused) return;
       if (e.code === 'Space' && canDraw) {
         e.preventDefault();
         void onDrawCard();
@@ -404,7 +416,24 @@ export function GameTable({
             eventLog={room.eventLog}
             onSendChat={onSendChat}
             onSendEmote={onSendEmote}
+            onSendTaunt={onSendTaunt}
           />
+
+          {me?.isHost && game.phase !== 'finished' && (
+            <button
+              type="button"
+              onClick={() => void onTogglePause()}
+              title={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
+              aria-label={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
+                game.paused
+                  ? 'border-[#ffbe3d] bg-[#ffbe3d] text-[#0b0d12]'
+                  : 'border-white/30 bg-[#10131e]/80 text-white hover:border-[#ffbe3d]'
+              }`}
+            >
+              {game.paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4" />}
+            </button>
+          )}
 
           <button
             type="button"
@@ -512,6 +541,7 @@ export function GameTable({
             }
             isSpectator={room.isSpectator}
             emotes={emotes.filter((e) => e.senderId === opp.id)}
+            taunts={taunts.filter((ta) => ta.senderId === opp.id)}
             onCatchUno={(id) => void onCatchUno(id)}
           />
         ))}
@@ -530,6 +560,7 @@ export function GameTable({
             }
             isSpectator={room.isSpectator}
             emotes={emotes.filter((e) => e.senderId === opp.id)}
+            taunts={taunts.filter((ta) => ta.senderId === opp.id)}
             fanSide="top"
             onCatchUno={(id) => void onCatchUno(id)}
           />
@@ -550,6 +581,7 @@ export function GameTable({
               }
               isSpectator={room.isSpectator}
               emotes={emotes.filter((e) => e.senderId === opp.id)}
+              taunts={taunts.filter((ta) => ta.senderId === opp.id)}
               fanSide="left"
               onCatchUno={(id) => void onCatchUno(id)}
             />
@@ -559,8 +591,8 @@ export function GameTable({
         <div className="flex flex-1 flex-col items-center justify-center">
           <ArenaCenter
             game={game}
-            canDraw={canDraw}
-            drawPromptActive={drawPromptActive}
+            canDraw={canDraw && !game.paused}
+            drawPromptActive={drawPromptActive && !game.paused}
             lastPlayOrigin={lastPlayOrigin}
             drawFly={drawFly}
             onDrawCard={() => void onDrawCard()}
@@ -568,7 +600,7 @@ export function GameTable({
 
           <div className="mt-1 w-full max-w-lg px-2">
             <Wild4Prompt
-              open={isMyTurn && game.phase === 'awaiting_wild4_response'}
+              open={isMyTurn && !game.paused && game.phase === 'awaiting_wild4_response'}
               pendingDraw={game.pendingDraw}
               canChallenge={game.wild4CanChallenge}
               canStackWild4={
@@ -592,6 +624,7 @@ export function GameTable({
               }
               isSpectator={room.isSpectator}
               emotes={emotes.filter((e) => e.senderId === opp.id)}
+              taunts={taunts.filter((ta) => ta.senderId === opp.id)}
               fanSide="right"
               onCatchUno={(id) => void onCatchUno(id)}
             />
@@ -606,16 +639,17 @@ export function GameTable({
           hand={room.myHand}
           rules={room.rules}
           bannedColor={bannedColor}
-          playableCardIds={room.playableCardIds}
-          jumpInCardIds={room.jumpInCardIds}
-          isMyTurn={isMyTurn}
-          canDraw={canDraw}
+          playableCardIds={game.paused ? [] : room.playableCardIds}
+          jumpInCardIds={game.paused ? [] : room.jumpInCardIds}
+          isMyTurn={isMyTurn && !game.paused}
+          canDraw={canDraw && !game.paused}
           hasDrawnThisTurn={game.hasDrawnThisTurn}
           pendingDraw={game.pendingDraw}
-          canPass={canPass}
-          canCallUno={canCallUno}
+          canPass={canPass && !game.paused}
+          canCallUno={canCallUno && !game.paused}
           turnSeq={game.turnSeq}
           emotes={emotes.filter((e) => e.senderId === room.myPlayerId)}
+          taunts={taunts.filter((ta) => ta.senderId === room.myPlayerId)}
           onPlayCard={handleCardClick}
           onPlayCards={(ids) => void onPlayCards(ids)}
           onJumpIn={(c) => void onJumpIn(c.id)}
@@ -623,6 +657,33 @@ export function GameTable({
           onPassTurn={() => void onPassTurn()}
           onCallUno={() => void onCallUno()}
         />
+      )}
+
+      {/* Host Pause Overlay */}
+      {game.paused && game.phase !== 'finished' && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl border-2 border-[#ffbe3d] bg-[#10131e]/95 p-6 text-center shadow-2xl">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ffbe3d] text-[#0b0d12] shadow-lg">
+              <Pause className="h-6 w-6" />
+            </div>
+            <h3 className="font-display text-2xl font-black text-white">{t('pausedTitle')}</h3>
+            <p className="mt-1 text-sm text-slate-300">{t('pausedDesc')}</p>
+            {me?.isHost ? (
+              <button
+                type="button"
+                onClick={() => void onTogglePause()}
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.02]"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                <span>{t('resumeGameBtn')}</span>
+              </button>
+            ) : (
+              <div className="mt-4 rounded-xl border border-white/15 bg-white/5 py-2 text-xs font-bold text-[#ffbe3d]">
+                {t('waitingHostResume')}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Modals */}
@@ -649,6 +710,8 @@ export function GameTable({
         teamScores={room.teamScores}
         matchWinnerId={room.matchWinnerId}
         matchWinnerTeam={room.matchWinnerTeam}
+        matchAwards={game.matchAwards}
+        newlyUnlocked={room.newlyUnlockedAchievements}
         gameMode={room.rules.gameMode}
         players={room.players}
         isHost={Boolean(me?.isHost)}

@@ -6,6 +6,7 @@ import type {
   EmoteBurst,
   HouseRules,
   SanitizedRoomState,
+  TauntBurst,
 } from '@uno/shared';
 import { getSocket, type UnoSocket } from '../lib/socket.ts';
 import { soundEngine } from '../lib/sound.ts';
@@ -13,6 +14,7 @@ import { soundEngine } from '../lib/sound.ts';
 export function useRoom(token: string | null) {
   const [room, setRoom] = useState<SanitizedRoomState | null>(null);
   const [emotes, setEmotes] = useState<EmoteBurst[]>([]);
+  const [taunts, setTaunts] = useState<TauntBurst[]>([]);
   const [takenOver, setTakenOver] = useState(false);
   const [connected, setConnected] = useState(false);
   const socketRef = useRef<UnoSocket | null>(null);
@@ -44,6 +46,12 @@ export function useRoom(token: string | null) {
         setEmotes((prev) => prev.filter((e) => e.id !== burst.id));
       }, 2300);
     };
+    const onTaunt = (burst: TauntBurst) => {
+      setTaunts((prev) => [...prev.filter((t) => t.senderId !== burst.senderId), burst]);
+      setTimeout(() => {
+        setTaunts((prev) => prev.filter((t) => t.id !== burst.id));
+      }, 3200);
+    };
     const onSfx = ({ sound }: { sound: string }) => {
       soundEngine.play(sound);
     };
@@ -57,6 +65,7 @@ export function useRoom(token: string | null) {
     socket.on('room:closed', onClosed);
     socket.on('chat:message', onChat);
     socket.on('emote:burst', onEmote);
+    socket.on('taunt:burst', onTaunt);
     socket.on('game:sfx', onSfx);
     socket.on('session:taken_over', onTakenOver);
 
@@ -71,6 +80,7 @@ export function useRoom(token: string | null) {
       socket.off('room:closed', onClosed);
       socket.off('chat:message', onChat);
       socket.off('emote:burst', onEmote);
+      socket.off('taunt:burst', onTaunt);
       socket.off('game:sfx', onSfx);
       socket.off('session:taken_over', onTakenOver);
     };
@@ -176,6 +186,11 @@ export function useRoom(token: string | null) {
     [emitAsync],
   );
 
+  const togglePause = useCallback(
+    () => emitAsync((s, cb) => s.emit('room:toggle_pause', cb)),
+    [emitAsync],
+  );
+
   const toggleSpectatorQueue = useCallback(
     (wantsToJoin: boolean) =>
       emitAsync((s, cb) => s.emit('spectator:queue_next', { wantsToJoin }, cb)),
@@ -255,9 +270,15 @@ export function useRoom(token: string | null) {
     [emitAsync],
   );
 
+  const sendTaunt = useCallback(
+    (phraseKey: string) => emitAsync((s, cb) => s.emit('taunt:send', { phraseKey }, cb)),
+    [emitAsync],
+  );
+
   return {
     room,
     emotes,
+    taunts,
     takenOver,
     setTakenOver,
     connected,
@@ -276,6 +297,7 @@ export function useRoom(token: string | null) {
     startGame,
     rematch,
     returnLobby,
+    togglePause,
     toggleSpectatorQueue,
     playCard,
     playCards,
@@ -290,5 +312,6 @@ export function useRoom(token: string | null) {
     catchUno,
     sendChat,
     sendEmote,
+    sendTaunt,
   };
 }

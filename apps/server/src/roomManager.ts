@@ -20,6 +20,7 @@ import {
   startNewGame,
 } from '@uno/shared';
 import type {
+  AchievementId,
   AuthUser,
   BotDifficulty,
   BotSpeed,
@@ -33,6 +34,7 @@ import type {
   PublicRoomSummary,
   RoomState,
   ServerToClientEvents,
+  TauntBurst,
 } from '@uno/shared';
 import { config } from './config.js';
 import {
@@ -57,6 +59,17 @@ const BOT_NAMES: Record<BotDifficulty, string[]> = {
 };
 
 const BOT_AVATARS = ['🤖', '👾', '🦾', '🧠', '⚡', '🎯'];
+
+const VALID_TAUNT_KEYS = new Set([
+  'taunt_sorry',
+  'taunt_no_plus4',
+  'taunt_safe',
+  'taunt_watch_out',
+  'taunt_hurry',
+  'taunt_nice',
+  'taunt_uno_soon',
+  'taunt_revenge',
+]);
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -88,6 +101,7 @@ export class RoomManager {
   private jumpInTimers = new Map<string, NodeJS.Timeout>(); // roomCode -> timer
   private lastChatAt = new Map<string, number>(); // socketId -> ms
   private lastEmoteAt = new Map<string, number>(); // socketId -> ms
+  private lastTauntAt = new Map<string, number>(); // socketId -> ms
 
   constructor(private readonly io: IOServer) {}
 
@@ -170,18 +184,35 @@ export class RoomManager {
       }
     }
 
-    // Persist stats for registered human accounts
+    // Persist stats & achievements for registered human accounts
+    const unlockedByUser: Record<string, AchievementId[]> = {};
     await Promise.all(
       room.players
         .filter((p) => !p.isBot && !p.id.startsWith('guest_'))
-        .map((p) => {
+        .map(async (p) => {
           const didWin =
             room.rules.gameMode === 'team2v2' && winningTeam
               ? p.team === winningTeam
               : p.id === winner?.id;
-          return recordGameResult(p.id, didWin, didWin ? pts : 0).catch(() => undefined);
+          const rs = room.game?.roundStats?.[p.id];
+          const roundAch: AchievementId[] = [];
+          if (rs) {
+            if (rs.challengeWins >= 1) roundAch.push('bluff_buster');
+            if (rs.maxCombo >= 3) roundAch.push('combo_master');
+            if (rs.unoCatches >= 1) roundAch.push('eagle_eye');
+          }
+          if (didWin && room.game?.wonByJumpIn && p.id === winner?.id) {
+            roundAch.push('jump_in_winner');
+          }
+          const res = await recordGameResult(p.id, didWin, didWin ? pts : 0, roundAch).catch(
+            () => null,
+          );
+          if (res && res.newlyUnlocked.length > 0) {
+            unlockedByUser[p.id] = res.newlyUnlocked;
+          }
         }),
     );
+    room.roundUnlockedByUser = unlockedByUser;
   }
 
   private async persistAndBroadcast(room: RoomState, sfx?: string): Promise<void> {
@@ -231,7 +262,12 @@ export class RoomManager {
 
   private scheduleTurnAndBots(room: RoomState): void {
     this.clearGameTimers(room.code);
-    if (room.status !== 'playing' || !room.game || room.game.phase === 'finished') {
+    if (
+      room.status !== 'playing' ||
+      !room.game ||
+      room.game.phase === 'finished' ||
+      room.game.paused
+    ) {
       return;
     }
 
@@ -303,7 +339,7 @@ export class RoomManager {
     targetId: string,
   ): Promise<void> {
     const room = await this.getOrLoadRoom(roomCode);
-    if (!room || room.status !== 'playing' || !room.game) return;
+    if (!room || room.status !== 'playing' || !room.game || room.game.paused) return;
     if (room.game.turnSeq !== expectedSeq) return;
     if (room.game.unoVulnerablePlayerId !== targetId) return;
 
@@ -325,7 +361,7 @@ export class RoomManager {
     cardId: string,
   ): Promise<void> {
     const room = await this.getOrLoadRoom(roomCode);
-    if (!room || room.status !== 'playing' || !room.game || room.game.phase !== 'playing') return;
+    if (!room || room.status !== 'playing' || !room.game || room.game.paused || room.game.phase !== 'playing') return;
     if (room.game.turnSeq !== expectedSeq) return;
 
     try {
@@ -343,7 +379,7 @@ export class RoomManager {
 
   private async executeBotTurn(roomCode: string, expectedSeq: number): Promise<void> {
     const room = await this.getOrLoadRoom(roomCode);
-    if (!room || room.status !== 'playing' || !room.game || room.game.phase === 'finished') return;
+    if (!room || room.status !== 'playing' || !room.game || room.game.paused || room.game.phase === 'finished') return;
     if (room.game.turnSeq !== expectedSeq) return;
 
     const current = room.players[room.game.currentPlayerIndex];
@@ -408,7 +444,7 @@ export class RoomManager {
 
   private async handleTurnTimeout(roomCode: string, expectedSeq: number): Promise<void> {
     const room = await this.getOrLoadRoom(roomCode);
-    if (!room || room.status !== 'playing' || !room.game || room.game.phase === 'finished') return;
+    if (!room || room.status !== 'playing' || !room.game || room.game.paused || room.game.phase === 'finished') return;
     if (room.game.turnSeq !== expectedSeq) return;
 
     const current = room.players[room.game.currentPlayerIndex];
@@ -929,6 +965,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     room.status = 'playing';
+    room.roundUnlockedByUser = {};
     this.pushLog(room, res.log);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
@@ -975,6 +1012,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     room.status = 'playing';
+    room.roundUnlockedByUser = {};
     this.pushLog(room, res.log);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
@@ -992,6 +1030,7 @@ export class RoomManager {
     room.teamScores = { A: 0, B: 0 };
     room.matchWinnerId = null;
     room.matchWinnerTeam = null;
+    room.roundUnlockedByUser = {};
     for (const p of room.players) {
       p.hand = [];
       p.calledUno = false;
@@ -1010,9 +1049,41 @@ export class RoomManager {
     await this.persistAndBroadcast(room);
   }
 
+  async togglePause(socket: IOSocket): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    this.requireHost(room, user.id);
+    if (room.status !== 'playing' || !room.game || room.game.phase === 'finished') {
+      throw new Error('Game not active');
+    }
+
+    if (!room.game.paused) {
+      const remaining = room.game.turnDeadlineMs
+        ? Math.max(1000, room.game.turnDeadlineMs - Date.now())
+        : null;
+      room.game.paused = true;
+      room.game.pausedRemainingMs = remaining;
+      room.game.turnDeadlineMs = null;
+      this.clearGameTimers(room.code);
+      this.pushLog(room, makeLog('game_paused', { player: user.displayName }));
+      await this.persistAndBroadcast(room, 'pause');
+    } else {
+      const fallbackMs =
+        room.rules.turnTimerSeconds > 0 ? room.rules.turnTimerSeconds * 1000 : null;
+      const resumeMs = room.game.pausedRemainingMs ?? fallbackMs;
+      room.game.paused = false;
+      room.game.pausedRemainingMs = null;
+      room.game.turnDeadlineMs =
+        room.rules.turnTimerSeconds > 0 && resumeMs ? Date.now() + Math.max(1000, resumeMs) : null;
+      this.pushLog(room, makeLog('game_resumed', { player: user.displayName }));
+      await this.persistAndBroadcast(room, 'pause');
+      this.scheduleTurnAndBots(room);
+    }
+  }
+
   async playCardAction(socket: IOSocket, cardId: string, chosenColor?: CardColor): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = playCard(room.players, room.game, room.rules, user.id, cardId, chosenColor);
     room.players = res.players;
@@ -1030,6 +1101,7 @@ export class RoomManager {
   ): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = playCards(room.players, room.game, room.rules, user.id, cardIds, chosenColor);
     room.players = res.players;
@@ -1043,6 +1115,7 @@ export class RoomManager {
   async jumpInAction(socket: IOSocket, cardId: string): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = jumpInCard(room.players, room.game, room.rules, user.id, cardId);
     room.players = res.players;
@@ -1072,6 +1145,7 @@ export class RoomManager {
   async drawCardAction(socket: IOSocket): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = drawCard(room.players, room.game, room.rules, user.id);
     room.players = res.players;
@@ -1084,6 +1158,7 @@ export class RoomManager {
   async passTurnAction(socket: IOSocket): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = passTurn(room.players, room.game, room.rules, user.id);
     room.players = res.players;
@@ -1096,6 +1171,7 @@ export class RoomManager {
   async chooseColorAction(socket: IOSocket, color: CardColor): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = chooseWildColor(room.players, room.game, room.rules, user.id, color);
     room.players = res.players;
@@ -1108,6 +1184,7 @@ export class RoomManager {
   async chooseSwapAction(socket: IOSocket, targetPlayerId: string): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = chooseSwapTarget(room.players, room.game, room.rules, user.id, targetPlayerId);
     room.players = res.players;
@@ -1120,6 +1197,7 @@ export class RoomManager {
   async respondWild4Action(socket: IOSocket, action: 'accept' | 'challenge'): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = respondToWild4(room.players, room.game, room.rules, user.id, action);
     room.players = res.players;
@@ -1132,6 +1210,7 @@ export class RoomManager {
   async callUnoAction(socket: IOSocket): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = callUno(room.players, room.game, user.id, room.rules);
     room.players = res.players;
@@ -1143,6 +1222,7 @@ export class RoomManager {
   async catchUnoAction(socket: IOSocket, targetPlayerId: string): Promise<void> {
     const { user, room } = this.requireContext(socket);
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
 
     const res = catchUno(room.players, room.game, user.id, targetPlayerId);
     room.players = res.players;
@@ -1192,6 +1272,27 @@ export class RoomManager {
       timestamp: Date.now(),
     };
     this.io.to(room.code).emit('emote:burst', burst);
+    this.io.to(room.code).emit('game:sfx', { sound: 'emote' });
+  }
+
+  async sendTaunt(socket: IOSocket, rawPhraseKey: string): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    const now = Date.now();
+    if (now - (this.lastTauntAt.get(socket.id) ?? 0) < 1500) {
+      return;
+    }
+    const phraseKey = rawPhraseKey.trim();
+    if (!VALID_TAUNT_KEYS.has(phraseKey)) return;
+    this.lastTauntAt.set(socket.id, now);
+
+    const burst: TauntBurst = {
+      id: `tnt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      senderId: user.id,
+      senderName: user.displayName,
+      phraseKey,
+      timestamp: Date.now(),
+    };
+    this.io.to(room.code).emit('taunt:burst', burst);
     this.io.to(room.code).emit('game:sfx', { sound: 'emote' });
   }
 }

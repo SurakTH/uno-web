@@ -1,5 +1,12 @@
 import { Redis } from 'ioredis';
-import type { AuthUser, CardBackSkin, LeaderboardEntry, RoomState, UserStats } from '@uno/shared';
+import type {
+  AchievementId,
+  AuthUser,
+  CardBackSkin,
+  LeaderboardEntry,
+  RoomState,
+  UserStats,
+} from '@uno/shared';
 import { config } from './config.js';
 
 export const redis = new Redis(config.redisUrl, {
@@ -131,15 +138,21 @@ const DEFAULT_STATS: UserStats = {
   currentStreak: 0,
   bestStreak: 0,
   highestRoundScore: 0,
+  achievements: [],
 };
 
 export async function loadUserStats(userId: string): Promise<UserStats> {
   const raw = await redis.get(KEYS.userStats(userId));
-  if (!raw) return { ...DEFAULT_STATS };
+  if (!raw) return { ...DEFAULT_STATS, achievements: [] };
   try {
-    return { ...DEFAULT_STATS, ...(JSON.parse(raw) as Partial<UserStats>) };
+    const parsed = JSON.parse(raw) as Partial<UserStats>;
+    return {
+      ...DEFAULT_STATS,
+      ...parsed,
+      achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
+    };
   } catch {
-    return { ...DEFAULT_STATS };
+    return { ...DEFAULT_STATS, achievements: [] };
   }
 }
 
@@ -147,8 +160,11 @@ export async function recordGameResult(
   userId: string,
   won: boolean,
   roundScore: number,
-): Promise<UserStats> {
+  roundAchievements: AchievementId[] = [],
+): Promise<{ stats: UserStats; newlyUnlocked: AchievementId[] }> {
   const stats = await loadUserStats(userId);
+  const owned = new Set<AchievementId>(stats.achievements ?? []);
+
   stats.gamesPlayed += 1;
   if (won) {
     stats.gamesWon += 1;
@@ -162,9 +178,25 @@ export async function recordGameResult(
   } else {
     stats.currentStreak = 0;
   }
+
+  const candidates = new Set<AchievementId>(roundAchievements);
+  if (stats.gamesWon >= 1) candidates.add('first_win');
+  if (stats.bestStreak >= 3) candidates.add('streak_3');
+  if (stats.highestRoundScore >= 100) candidates.add('high_scorer');
+  if (stats.gamesPlayed >= 10) candidates.add('veteran_10');
+
+  const newlyUnlocked: AchievementId[] = [];
+  for (const id of candidates) {
+    if (!owned.has(id)) {
+      owned.add(id);
+      newlyUnlocked.push(id);
+    }
+  }
+  stats.achievements = Array.from(owned);
+
   await redis.set(KEYS.userStats(userId), JSON.stringify(stats));
   await redis.zadd(KEYS.leaderboardWins, stats.gamesWon, userId);
-  return stats;
+  return { stats, newlyUnlocked };
 }
 
 export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {

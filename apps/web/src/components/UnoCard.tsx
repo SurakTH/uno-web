@@ -1,5 +1,6 @@
 import { Lock } from 'lucide-react';
 import type { Card, CardBackSkin, CardColor } from '@uno/shared';
+import { usePreferences } from '../lib/preferences.tsx';
 
 interface UnoCardProps {
   card?: Card;
@@ -45,12 +46,12 @@ const BACK_SKINS: Record<
   },
 };
 
-const COLOR_STYLES: Record<CardColor | 'wild', { bg: string; shape: string }> = {
-  red: { bg: 'bg-gradient-to-br from-[#ff3b30] via-[#e52521] to-[#a80f0c]', shape: '◆' },
-  blue: { bg: 'bg-gradient-to-br from-[#38a3ff] via-[#0074e4] to-[#00449e]', shape: '■' },
-  green: { bg: 'bg-gradient-to-br from-[#5de04c] via-[#2fb327] to-[#117311]', shape: '▲' },
-  yellow: { bg: 'bg-gradient-to-br from-[#ffe23b] via-[#f7b900] to-[#c98400]', shape: '★' },
-  wild: { bg: 'bg-gradient-to-br from-[#27272f] via-[#12131a] to-[#07070a]', shape: '✦' },
+const COLOR_STYLES: Record<CardColor | 'wild', { bg: string; shape: string; code: string }> = {
+  red: { bg: 'bg-gradient-to-br from-[#ff3b30] via-[#e52521] to-[#a80f0c]', shape: '◆', code: 'R' },
+  blue: { bg: 'bg-gradient-to-br from-[#38a3ff] via-[#0074e4] to-[#00449e]', shape: '■', code: 'B' },
+  green: { bg: 'bg-gradient-to-br from-[#5de04c] via-[#2fb327] to-[#117311]', shape: '▲', code: 'G' },
+  yellow: { bg: 'bg-gradient-to-br from-[#ffe23b] via-[#f7b900] to-[#c98400]', shape: '★', code: 'Y' },
+  wild: { bg: 'bg-gradient-to-br from-[#27272f] via-[#12131a] to-[#07070a]', shape: '✦', code: 'W' },
 };
 
 const SIZE_CLASSES = {
@@ -168,6 +169,7 @@ export function UnoCard({
   onClick,
   className = '',
 }: UnoCardProps) {
+  const { colorblindMode } = usePreferences();
   const sizeCls = SIZE_CLASSES[size];
   const stackShadow = stackDepth
     ? 'shadow-[2px_3px_0_#e5e7eb,4px_6px_0_#cbd5e1,6px_9px_0_#94a3b8,0_16px_28px_rgba(0,0,0,0.65)]'
@@ -241,6 +243,14 @@ export function UnoCard({
       <span className="uno-card-pip absolute top-1 left-1.5 font-display text-xs font-black leading-none text-white sm:text-sm">
         {pip}
       </span>
+
+      {/* High-Contrast Colorblind Pill */}
+      {colorblindMode && size !== 'xs' && (
+        <span className="absolute top-1 right-1 rounded bg-black/80 px-1 py-0.5 font-display text-[9px] font-black leading-none text-white ring-1 ring-white/80">
+          {style.code}
+          {style.shape}
+        </span>
+      )}
 
       {/* Tilted white oval border */}
       <div className="flex h-[70%] w-[84%] -rotate-[22deg] items-center justify-center rounded-[50%] border-[2.5px] border-white/95 bg-black/10 shadow-inner">
