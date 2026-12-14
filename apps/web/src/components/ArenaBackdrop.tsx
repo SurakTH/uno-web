@@ -75,7 +75,7 @@ export function ArenaBackdrop({
 
   useEffect(() => {
     let edgeHex = '#520403';
-    if (arenaTheme === 'velvet') edgeHex = '#09080f';
+    if (arenaTheme === 'velvet') edgeHex = '#0a060f';
     else if (arenaTheme === 'emerald') edgeHex = '#03150c';
     else if (arenaTheme === 'midnight') edgeHex = '#05070e';
     else if (darkSide) {
@@ -98,32 +98,64 @@ export function ArenaBackdrop({
               : '#520403';
     }
     document.documentElement.style.backgroundColor = edgeHex;
-    document.body.style.backgroundColor = edgeHex;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', edgeHex);
     return () => {
       document.documentElement.style.backgroundColor = '#520403';
-      document.body.style.backgroundColor = '#520403';
     };
   }, [arenaTheme, activeColor, darkSide]);
 
   if (arenaTheme === 'velvet') {
     return (
       <div
-        className="full-bleed-backdrop pointer-events-none -z-10 overflow-hidden bg-[#09080f]"
+        className="full-bleed-backdrop pointer-events-none -z-10 overflow-hidden bg-[#0a060f]"
         aria-hidden="true"
       >
         <div
           className="absolute inset-0 transition-[background] duration-500"
           style={{
             background:
-              'radial-gradient(ellipse 85% 55% at 50% 14%, rgba(185, 28, 28, 0.52) 0%, rgba(127, 29, 29, 0.24) 38%, rgba(13, 10, 18, 0.96) 78%, #09080f 100%)',
+              'radial-gradient(ellipse 92% 72% at 50% 42%, #4a152c 0%, #240c1b 44%, #100814 78%, #0a060f 100%)',
           }}
         />
         <div
           className="absolute inset-0 transition-[background] duration-500"
           style={{
-            background: `radial-gradient(circle at 50% 48%, ${ACCENT_RING[activeColor]} 0%, transparent 52%)`,
+            background:
+              'radial-gradient(ellipse 68% 42% at 50% 6%, rgba(255, 200, 92, 0.22) 0%, rgba(217, 119, 6, 0.08) 42%, transparent 74%)',
+          }}
+        />
+        <div
+          className="absolute inset-0 transition-[background] duration-500"
+          style={{
+            background: `radial-gradient(circle at 50% 48%, ${ACCENT_RING[activeColor]} 0%, transparent 54%)`,
+          }}
+        />
+        <svg
+          viewBox="0 0 1440 900"
+          preserveAspectRatio="xMidYMid slice"
+          className="h-full w-full opacity-25 mix-blend-screen"
+        >
+          <g fill="#f5c451">
+            <polygon points="720,440 160,0 440,0" fillOpacity="0.12" />
+            <polygon points="720,440 620,0 820,0" fillOpacity="0.16" />
+            <polygon points="720,440 1000,0 1280,0" fillOpacity="0.12" />
+            <polygon points="720,440 1440,180 1440,520" fillOpacity="0.08" />
+            <polygon points="720,440 1060,900 1380,900" fillOpacity="0.1" />
+            <polygon points="720,440 60,900 380,900" fillOpacity="0.1" />
+            <polygon points="720,440 0,520 0,180" fillOpacity="0.08" />
+          </g>
+          <g stroke="#f5c451" strokeOpacity="0.14" strokeWidth="1.25" fill="none">
+            <circle cx="720" cy="440" r="240" />
+            <circle cx="720" cy="440" r="390" />
+            <polygon points="720,120 1040,440 720,760 400,440" />
+          </g>
+        </svg>
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, transparent 52%, rgba(0, 0, 0, 0.52) 100%)',
           }}
         />
       </div>

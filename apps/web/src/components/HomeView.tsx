@@ -397,7 +397,7 @@ export function HomeView({
                   type="button"
                   disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
                   onClick={handleQuickPlay}
-                  className="btn-primary-gold mt-4 flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-display text-base font-black disabled:opacity-50"
+                  className="btn-primary-cyan mt-4 flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-display text-base font-black ring-2 ring-white/35 disabled:opacity-50"
                 >
                   <Zap className="h-5 w-5 fill-current" />
                   <span>{t('quickPlayBtn')}</span>
