@@ -7,8 +7,12 @@ All authenticated routes accept `Authorization: Bearer <token>`.
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Returns `{ status: "ok", redis: "ok" }` or `503` |
-| `GET` | `/api/config` | Public | Returns `{ allowAvatarUpload, allowGuestPlay, maxPublicRooms }` from `.env` |
+| `GET` | `/api/config` | Public | Returns effective server policy (`allowAvatarUpload`, `allowGuestPlay`, `maxPublicRooms`, `announcement`) |
+| `GET` | `/api/version` | Public | Returns current server boot version (`{ version }`) for live update detection |
 | `GET` | `/api/rooms` | Public / Admin | Lists active public rooms (`PublicRoomSummary[]` with `onlineCount`, `updatedAt`); hides 0-online rooms unless Admin |
+| `GET` | `/api/admin/overview` | Admin Bearer | Returns server uptime, online sockets, ALL rooms (public + private), and live policy |
+| `PATCH` | `/api/admin/policy` | Admin Bearer | Updates runtime policy & global `announcement` in Redis immediately |
+| `POST` | `/api/admin/policy/reset` | Admin Bearer | Resets runtime policy overrides back to `.env` defaults |
 | `DELETE` | `/api/admin/rooms/:code` | Admin Bearer | Force-close any room (`ADMIN_CLOSED`), requires username in `ADMIN_USERNAMES` |
 | `POST` | `/api/admin/rooms/cleanup` | Admin Bearer | Immediately sweep all empty (0-online) rooms from memory & Redis |
 | `GET` | `/api/leaderboard` | Public | Top 10 registered players by wins |
@@ -84,3 +88,4 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 * `soundboard:burst` (`SoundboardBurst`)
 * `game:sfx` (`{ sound: string }`)
 * `session:taken_over` (`{ message: string }`)
+* `server:announcement` (`{ message: string | null }`)

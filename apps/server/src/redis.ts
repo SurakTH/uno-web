@@ -1,11 +1,16 @@
 import { Redis } from 'ioredis';
+import { computeLevelInfo, getDailyQuestDefs, getUtcDateKey } from '@uno/shared';
 import type {
   AchievementId,
   AuthUser,
+  AvatarFrameId,
   CardBackSkin,
+  DailyQuestId,
+  DailyQuestProgress,
   LeaderboardEntry,
   MatchHistoryEntry,
   RoomState,
+  RoundXpSummary,
   UserStats,
 } from '@uno/shared';
 import { config } from './config.js';
@@ -25,11 +30,23 @@ const KEYS = {
   userByName: (username: string) => `uno:user:name:${username.toLowerCase()}`,
   userProfile: (userId: string) => `uno:user:profile:${userId}`,
   userStats: (userId: string) => `uno:user:stats:${userId}`,
+  userQuests: (userId: string, dateKey: string) => `uno:user:quests:${userId}:${dateKey}`,
   userHistory: (userId: string) => `uno:user:history:${userId}`,
   leaderboardWins: 'uno:leaderboard:wins',
   session: (token: string) => `uno:session:${token}`,
   activeRoom: (userId: string) => `uno:user:activeRoom:${userId}`,
+  serverPolicy: 'uno:server:policy',
 };
+
+export interface ServerPolicyOverride {
+  allowAvatarUpload?: boolean;
+  allowGuestPlay?: boolean;
+  maxPublicRooms?: number;
+  emptyLobbyTtlSeconds?: number;
+  emptyGameTtlSeconds?: number;
+  idleRoomTtlSeconds?: number;
+  announcement?: string | null;
+}
 
 export interface StoredAccount {
   id: string;
@@ -37,6 +54,7 @@ export interface StoredAccount {
   passwordHash: string;
   displayName: string;
   avatar: string;
+  avatarFrame?: AvatarFrameId;
   cardBack?: CardBackSkin;
   createdAt: number;
 }
@@ -156,21 +174,117 @@ const DEFAULT_STATS: UserStats = {
   bestStreak: 0,
   highestRoundScore: 0,
   achievements: [],
+  xp: 0,
+  level: 1,
 };
+
+export async function loadDailyQuests(userId: string): Promise<DailyQuestProgress[]> {
+  const dateKey = getUtcDateKey();
+  const key = KEYS.userQuests(userId, dateKey);
+  const raw = await redis.get(key);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as DailyQuestProgress[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {
+      // Fallback to fresh quests
+    }
+  }
+  const defs = getDailyQuestDefs(dateKey);
+  const fresh: DailyQuestProgress[] = defs.map((d) => ({
+    id: d.id,
+    progress: 0,
+    target: d.target,
+    xpReward: d.xpReward,
+    completed: false,
+  }));
+  await redis.set(key, JSON.stringify(fresh), 'EX', 60 * 60 * 48);
+  return fresh;
+}
 
 export async function loadUserStats(userId: string): Promise<UserStats> {
   const raw = await redis.get(KEYS.userStats(userId));
-  if (!raw) return { ...DEFAULT_STATS, achievements: [] };
+  const dailyQuests = await loadDailyQuests(userId);
+  if (!raw) return { ...DEFAULT_STATS, achievements: [], dailyQuests };
   try {
     const parsed = JSON.parse(raw) as Partial<UserStats>;
+    const xp = parsed.xp ?? 0;
+    const lvl = computeLevelInfo(xp).level;
     return {
       ...DEFAULT_STATS,
       ...parsed,
+      xp,
+      level: lvl,
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
+      dailyQuests,
     };
   } catch {
-    return { ...DEFAULT_STATS, achievements: [] };
+    return { ...DEFAULT_STATS, achievements: [], dailyQuests };
   }
+}
+
+export async function updateUserProgressionAfterRound(
+  userId: string,
+  opts: {
+    won: boolean;
+    streak: number;
+    isSpecialMode: boolean;
+    actionsPlayed: number;
+    unoCalls: number;
+  },
+): Promise<RoundXpSummary> {
+  const dateKey = getUtcDateKey();
+  const qKey = KEYS.userQuests(userId, dateKey);
+  const [stats, quests] = await Promise.all([loadUserStats(userId), loadDailyQuests(userId)]);
+
+  const oldXp = stats.xp ?? 0;
+  const oldLevel = computeLevelInfo(oldXp).level;
+
+  let xpGained = 30;
+  if (opts.won) {
+    xpGained += 50 + Math.min(5, opts.streak) * 10;
+  }
+  if (opts.isSpecialMode) {
+    xpGained += 20;
+  }
+
+  const completedQuestIds: DailyQuestId[] = [];
+  for (const q of quests) {
+    if (q.completed) continue;
+    let delta = 0;
+    if (q.id === 'play_2') delta = 1;
+    else if (q.id === 'win_1' && opts.won) delta = 1;
+    else if (q.id === 'play_actions_5') delta = Math.max(0, opts.actionsPlayed);
+    else if (q.id === 'play_special_mode' && opts.isSpecialMode) delta = 1;
+    else if (q.id === 'call_uno_1') delta = Math.max(0, opts.unoCalls);
+
+    if (delta > 0) {
+      q.progress = Math.min(q.target, q.progress + delta);
+      if (q.progress >= q.target) {
+        q.completed = true;
+        xpGained += q.xpReward;
+        completedQuestIds.push(q.id);
+      }
+    }
+  }
+
+  const newXp = oldXp + xpGained;
+  const newLevel = computeLevelInfo(newXp).level;
+  stats.xp = newXp;
+  stats.level = newLevel;
+
+  await Promise.all([
+    redis.set(KEYS.userStats(userId), JSON.stringify({ ...stats, dailyQuests: undefined })),
+    redis.set(qKey, JSON.stringify(quests), 'EX', 60 * 60 * 48),
+  ]);
+
+  return {
+    xpGained,
+    oldLevel,
+    newLevel,
+    leveledUp: newLevel > oldLevel,
+    completedQuestIds,
+  };
 }
 
 export async function recordGameResult(
@@ -251,4 +365,27 @@ export async function loadMatchHistory(userId: string): Promise<MatchHistoryEntr
     }
   }
   return out;
+}
+
+export async function loadServerPolicyOverride(): Promise<ServerPolicyOverride> {
+  const raw = await redis.get(KEYS.serverPolicy);
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as ServerPolicyOverride;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveServerPolicyOverride(
+  patch: Partial<ServerPolicyOverride>,
+): Promise<ServerPolicyOverride> {
+  const cur = await loadServerPolicyOverride();
+  const next: ServerPolicyOverride = { ...cur, ...patch };
+  await redis.set(KEYS.serverPolicy, JSON.stringify(next));
+  return next;
+}
+
+export async function resetServerPolicyOverride(): Promise<void> {
+  await redis.del(KEYS.serverPolicy);
 }

@@ -1,4 +1,4 @@
-import { User } from 'lucide-react';
+import { Shield, User } from 'lucide-react';
 import type { AuthUser } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AudioPopover } from './AudioPopover.tsx';
@@ -9,10 +9,18 @@ interface HeaderBarProps {
   muted: boolean;
   onToggleMute: () => void;
   onOpenAuth: () => void;
+  onOpenAdmin?: () => void;
   onGoHome?: () => void;
 }
 
-export function HeaderBar({ user, muted, onToggleMute, onOpenAuth, onGoHome }: HeaderBarProps) {
+export function HeaderBar({
+  user,
+  muted,
+  onToggleMute,
+  onOpenAuth,
+  onOpenAdmin,
+  onGoHome,
+}: HeaderBarProps) {
   const { lang, setLang, t } = useI18n();
 
   return (
@@ -64,13 +72,26 @@ export function HeaderBar({ user, muted, onToggleMute, onOpenAuth, onGoHome }: H
 
           <AudioPopover muted={muted} onToggleMute={onToggleMute} />
 
+          {user?.isAdmin && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              title={t('adminPanelBtn')}
+              aria-label={t('adminPanelBtn')}
+              className="flex h-9 items-center gap-1 rounded-xl border border-[#ffbe3d]/60 bg-[#ffbe3d]/15 px-2.5 text-xs font-black text-[#ffbe3d] transition-colors hover:bg-[#ffbe3d]/25"
+            >
+              <Shield className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t('adminPanelBtn')}</span>
+            </button>
+          )}
+
           {/* Profile / Auth Button */}
           <button
             type="button"
             onClick={onOpenAuth}
             className="flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-black/45 pr-3 pl-1.5 text-sm font-bold text-white transition-colors duration-150 hover:border-[#ffbe3d]"
           >
-            <AvatarPortrait avatar={user?.avatar ?? '🦊'} size="xs" />
+            <AvatarPortrait avatar={user?.avatar ?? '🦊'} frame={user?.avatarFrame} size="xs" />
             <span className="max-w-[78px] truncate sm:max-w-[115px]">{user?.displayName ?? t('accountBtn')}</span>
             {user?.isGuest ? (
               <span className="hidden rounded-md bg-white/15 px-1.5 py-0.5 text-xs font-semibold text-slate-200 sm:inline">

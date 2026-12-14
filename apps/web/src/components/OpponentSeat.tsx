@@ -63,6 +63,7 @@ export function OpponentSeat({
 
         <AvatarPortrait
           avatar={player.avatar}
+          frame={player.avatarFrame}
           size="xs"
           className={isTurn ? 'ring-2 ring-[#ffe55c]' : ''}
         />
@@ -227,6 +228,7 @@ export function OpponentSeat({
       <div className="relative flex items-end gap-1.5">
         <AvatarPortrait
           avatar={player.avatar}
+          frame={player.avatarFrame}
           size="md"
           className={isTurn ? 'ring-2 ring-[#ffe55c] ring-offset-2 ring-offset-black/40' : ''}
         />

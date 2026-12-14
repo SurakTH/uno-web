@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { Award, Crown, Download, RotateCcw, Trophy } from 'lucide-react';
-import type { AchievementId, MatchAward, MatchHighlights, SanitizedPlayerSeat, TargetScore } from '@uno/shared';
+import type {
+  AchievementId,
+  MatchAward,
+  MatchHighlights,
+  RoundXpSummary,
+  SanitizedPlayerSeat,
+  TargetScore,
+} from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { downloadVictoryCard, generateVictoryCardBlob } from '../lib/victoryCard.ts';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
@@ -18,6 +25,7 @@ interface WinnerModalProps {
   matchWinnerTeam: 'A' | 'B' | null;
   matchAwards?: MatchAward[];
   matchHighlights?: MatchHighlights | null;
+  roundXp?: RoundXpSummary | null;
   newlyUnlocked?: AchievementId[];
   gameMode: 'ffa' | 'team2v2';
   players: SanitizedPlayerSeat[];
@@ -50,6 +58,7 @@ export function WinnerModal({
   matchWinnerTeam,
   matchAwards = [],
   matchHighlights = null,
+  roundXp = null,
   newlyUnlocked = [],
   gameMode,
   players,
@@ -253,6 +262,34 @@ export function WinnerModal({
                     </span>
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Round XP & Level Up Banner */}
+        {roundXp && (
+          <div className="mt-4 rounded-2xl border border-[#28d4f0]/40 bg-[#28d4f0]/10 p-3 text-left">
+            <div className="flex items-center justify-between text-xs font-black">
+              <span className="text-[#28d4f0]">
+                {roundXp.leveledUp
+                  ? t('levelUpBanner', { level: roundXp.newLevel })
+                  : t('xpLevelLabel', { level: roundXp.newLevel })}
+              </span>
+              <span className="rounded-lg bg-[#28d4f0]/20 px-2 py-0.5 text-[#28d4f0] tabular-nums">
+                {t('roundXpEarned', { xp: roundXp.xpGained })}
+              </span>
+            </div>
+            {roundXp.completedQuestIds.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {roundXp.completedQuestIds.map((qid) => (
+                  <span
+                    key={qid}
+                    className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300"
+                  >
+                    ✅ {t(`quest_${qid}`)}
+                  </span>
+                ))}
               </div>
             )}
           </div>

@@ -18,7 +18,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import type { AuthUser, CardBackSkin, LeaderboardEntry, PublicRoomSummary, ServerPublicConfig } from '@uno/shared';
+import type { AuthUser, AvatarFrameId, CardBackSkin, LeaderboardEntry, PublicRoomSummary, ServerPublicConfig } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { roomsApi } from '../lib/api.ts';
 import { AccountView } from './AccountView.tsx';
@@ -44,6 +44,7 @@ interface HomeViewProps {
   onUpdateProfile: (payload: {
     displayName?: string;
     avatar?: string;
+    avatarFrame?: AvatarFrameId;
     cardBack?: CardBackSkin;
   }) => Promise<unknown>;
   onLogin: (username: string, password: string) => Promise<unknown>;

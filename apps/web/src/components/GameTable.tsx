@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Bot, Check, Crown, Eye, Flag, Hand, HelpCircle, Link2, Lock, LogOut, Maximize2, Menu, Minimize2, Pause, Play, QrCode, Smartphone, UserX, Volume2, VolumeX, X, XOctagon, Zap } from 'lucide-react';
+import { Bell, Bot, Check, Crown, Eye, Flag, Hand, HelpCircle, Info, Link2, Lock, LogOut, Maximize2, Menu, Minimize2, Pause, Play, QrCode, Share2, Smartphone, UserX, Volume2, VolumeX, X, XOctagon, Zap } from 'lucide-react';
 import type { Card, CardColor, EmoteBurst, SanitizedRoomState, SoundboardBurst, SoundboardKey, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { useMobileDisplay } from '../hooks/useMobileDisplay.ts';
 import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
+import { canNativeShare, shareRoomInvite } from '../lib/share.ts';
 import { soundEngine } from '../lib/sound.ts';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { ArenaCenter, type SeatDirection } from './ArenaCenter.tsx';
 import { AudioPopover } from './AudioPopover.tsx';
 import { SwapTargetModal, Wild4Prompt, WildColorModal } from './ActionOverlays.tsx';
+import { ChaosEventSpotlight } from './ChaosEventSpotlight.tsx';
 import { ChatAndEmotes } from './ChatAndEmotes.tsx';
 import { OpponentSeat } from './OpponentSeat.tsx';
 import { PlayerHand } from './PlayerHand.tsx';
@@ -56,6 +58,13 @@ const COLOR_DOT: Record<CardColor, string> = {
   blue: 'bg-[#0074e4]',
   green: 'bg-[#2fb327]',
   yellow: 'bg-[#f7b900]',
+};
+
+const DARK_COLOR_DOT: Record<CardColor, string> = {
+  red: 'bg-[#db2777]',
+  blue: 'bg-[#14b8a6]',
+  green: 'bg-[#9333ea]',
+  yellow: 'bg-[#f97316]',
 };
 
 export function GameTable({
@@ -116,6 +125,8 @@ export function GameTable({
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [chaosInfoOpen, setChaosInfoOpen] = useState(false);
+  const [flipBanner, setFlipBanner] = useState<'dark' | 'light' | null>(null);
   const [confirmAction, setConfirmAction] = useState<'end' | 'close' | null>(null);
   const [showPartnerPeek, setShowPartnerPeek] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -125,6 +136,7 @@ export function GameTable({
   const game = room.game;
   const prevTurnOwnerRef = useRef<string | null>(null);
   const prevTopCardIdRef = useRef<string | null>(null);
+  const prevFlipSeqRef = useRef<number>(game?.flipSeq ?? 0);
   const prevCountsRef = useRef<Record<string, number>>({});
   const wasMyTurnRef = useRef(false);
   const lastTickSecRef = useRef<number | null>(null);
@@ -246,6 +258,18 @@ export function GameTable({
     };
   }, [isMyTurn, game?.phase, t]);
 
+  // UNO Flip! Side Switch Banner
+  useEffect(() => {
+    const seq = game?.flipSeq ?? 0;
+    if (seq > prevFlipSeqRef.current) {
+      prevFlipSeqRef.current = seq;
+      setFlipBanner(game?.flipSide === 'dark' ? 'dark' : 'light');
+      const id = setTimeout(() => setFlipBanner(null), 2200);
+      return () => clearTimeout(id);
+    }
+    prevFlipSeqRef.current = seq;
+  }, [game?.flipSeq, game?.flipSide]);
+
   // Directional throw & draw fly tracking
   useEffect(() => {
     if (!game) return;
@@ -360,13 +384,42 @@ export function GameTable({
     setTurnNotifications(!turnNotifications);
   };
 
+  const darkSide = game.flipSide === 'dark';
   const bannedColorLabel = bannedColor
-    ? t(`color${bannedColor.charAt(0).toUpperCase()}${bannedColor.slice(1)}`)
+    ? t(
+        darkSide
+          ? `color${
+              bannedColor === 'red'
+                ? 'Pink'
+                : bannedColor === 'blue'
+                  ? 'Teal'
+                  : bannedColor === 'yellow'
+                    ? 'Orange'
+                    : 'Purple'
+            }`
+          : `color${bannedColor.charAt(0).toUpperCase()}${bannedColor.slice(1)}`,
+      )
     : '';
+  const colorDotCls = (darkSide ? DARK_COLOR_DOT : COLOR_DOT)[game.activeColor];
 
   return (
     <div className="relative flex h-dvh w-full flex-col justify-between overflow-hidden select-none">
-      <ArenaBackdrop activeColor={game.activeColor} />
+      <ArenaBackdrop activeColor={game.activeColor} darkSide={darkSide} />
+      <ChaosEventSpotlight event={game.lastDisruptionEvent} darkSide={darkSide} />
+
+      {flipBanner && (
+        <div className="animate-turn-flash pointer-events-none fixed top-24 left-1/2 z-40 -translate-x-1/2">
+          <div
+            className={`rounded-full border-2 border-white px-5 py-1.5 font-display text-sm font-black shadow-2xl sm:text-lg ${
+              flipBanner === 'dark'
+                ? 'bg-gradient-to-r from-[#db2777] via-[#9333ea] to-[#14b8a6] text-white'
+                : 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+            }`}
+          >
+            {flipBanner === 'dark' ? t('flipDarkBanner') : t('flipLightBanner')}
+          </div>
+        </div>
+      )}
 
       {/* 4-Edge Unmistakable Golden / Urgent Turn Frame */}
       {isMyTurn && game.phase !== 'finished' && (
@@ -385,7 +438,7 @@ export function GameTable({
           <div className="relative overflow-hidden rounded-2xl border-2 border-white/80 bg-[#101218]/92 px-3 py-1.5 shadow-xl backdrop-blur-md sm:px-3.5">
             <div className="flex items-center gap-2">
               <span
-                className={`h-3 w-3 shrink-0 rounded-full border border-white sm:h-3.5 sm:w-3.5 ${COLOR_DOT[game.activeColor]}`}
+                className={`h-3 w-3 shrink-0 rounded-full border border-white sm:h-3.5 sm:w-3.5 ${colorDotCls}`}
               />
               <span className="max-w-[135px] truncate text-xs font-bold text-white sm:max-w-none sm:text-sm">
                 {isMyTurn ? (
@@ -421,14 +474,18 @@ export function GameTable({
             )}
           </div>
 
-          {/* Chaos Disruption Status Pill (like reference screenshot!) */}
+          {/* Chaos Disruption Status Pill (Tappable for Clear Details!) */}
           {room.rules.chaosMode && (
-            <div className="flex flex-col gap-0.5 pl-0.5">
+            <div className="relative flex flex-col gap-0.5 pl-0.5">
               {game.activeDisruption ? (
-                <div className="inline-flex w-fit items-center gap-1.5 rounded-full border-2 border-white/75 bg-[#10131e]/92 px-3 py-1 text-[11px] font-black text-[#ffbe3d] shadow-lg sm:text-xs">
+                <button
+                  type="button"
+                  onClick={() => setChaosInfoOpen((v) => !v)}
+                  className="inline-flex w-fit items-center gap-1.5 rounded-full border-2 border-white/75 bg-[#10131e]/92 px-3 py-1 text-[11px] font-black text-[#ffbe3d] shadow-lg transition-transform hover:scale-[1.02] sm:text-xs"
+                >
                   {game.activeDisruption.type === 'ban_color' ? (
                     <>
-                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-red-400" />
                       <span>
                         {t('disruptionBanColor', {
                           color: bannedColorLabel,
@@ -438,7 +495,7 @@ export function GameTable({
                     </>
                   ) : (
                     <>
-                      <Zap className="h-3.5 w-3.5 shrink-0" />
+                      <Zap className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                       <span>
                         {t('disruptionDoubleDraw', {
                           turns: game.activeDisruption.turnsRemaining,
@@ -446,10 +503,36 @@ export function GameTable({
                       </span>
                     </>
                   )}
-                </div>
+                  <Info className="h-3 w-3 opacity-70" />
+                </button>
               ) : (
-                <div className="inline-flex w-fit items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2.5 py-0.5 text-[10px] font-bold text-[#ffbe3d] tabular-nums">
-                  {t('nextDisruptionTurns', { turns: game.turnsUntilDisruption })}
+                <div
+                  className={`inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                    game.turnsUntilDisruption === 1
+                      ? 'animate-pulse border-amber-400 bg-amber-500/25 text-amber-200'
+                      : 'border-white/25 bg-black/55 text-[#ffbe3d]'
+                  }`}
+                >
+                  {game.turnsUntilDisruption === 1
+                    ? t('chaosWarnNextTurn')
+                    : t('nextDisruptionTurns', { turns: game.turnsUntilDisruption })}
+                </div>
+              )}
+
+              {chaosInfoOpen && game.activeDisruption && (
+                <div
+                  onClick={() => setChaosInfoOpen(false)}
+                  className="absolute top-8 left-0 z-40 w-64 rounded-2xl border-2 border-[#ffbe3d]/60 bg-[#10131e]/98 p-3 text-xs shadow-2xl"
+                >
+                  <div className="font-display font-black text-[#ffbe3d]">
+                    {t(`chaosTitle_${game.activeDisruption.type}`)}
+                  </div>
+                  <div className="mt-1 text-slate-200">
+                    {t(`chaosDesc_${game.activeDisruption.type}`, {
+                      color: bannedColorLabel,
+                      turns: game.activeDisruption.turnsRemaining,
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -736,6 +819,7 @@ export function GameTable({
         <div className="flex flex-1 flex-col items-center justify-center">
           <ArenaCenter
             game={game}
+            darkSide={darkSide}
             canDraw={canDraw && !game.paused}
             drawPromptActive={drawPromptActive && !game.paused}
             lastPlayOrigin={lastPlayOrigin}
@@ -784,6 +868,7 @@ export function GameTable({
           me={me}
           hand={room.myHand}
           rules={room.rules}
+          darkSide={darkSide}
           bannedColor={bannedColor}
           playableCardIds={game.paused ? [] : room.playableCardIds}
           jumpInCardIds={game.paused ? [] : room.jumpInCardIds}
@@ -992,8 +1077,8 @@ export function GameTable({
             </div>
 
             <div className="space-y-2.5">
-              {/* Invite & QR Row */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Invite, Share & QR Row */}
+              <div className={`grid gap-2 ${canNativeShare() ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 <button
                   type="button"
                   onClick={() => void handleCopyInvite()}
@@ -1013,6 +1098,26 @@ export function GameTable({
                   <QrCode className="h-4 w-4" />
                   <span>{t('qrBtn')}</span>
                 </button>
+                {canNativeShare() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const inviteUrl = `${window.location.origin}/room/${room.code}${
+                        room.inviteToken ? `?k=${encodeURIComponent(room.inviteToken)}` : ''
+                      }`;
+                      void shareRoomInvite({
+                        roomName: room.name,
+                        roomCode: room.code,
+                        inviteUrl,
+                        lang,
+                      });
+                    }}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/15 text-xs font-bold text-[#ffbe3d]"
+                  >
+                    <Share2 className="h-4 w-4" />
+                    <span>{t('shareBtn')}</span>
+                  </button>
+                )}
               </div>
 
               {/* Host Actions */}
@@ -1231,6 +1336,7 @@ export function GameTable({
 
       <WildColorModal
         open={isMyTurn && game.phase === 'awaiting_wild_color'}
+        darkSide={darkSide}
         onSelect={(color) => void onChooseColor(color)}
       />
 
@@ -1252,6 +1358,7 @@ export function GameTable({
         matchWinnerTeam={room.matchWinnerTeam}
         matchAwards={game.matchAwards}
         matchHighlights={game.matchHighlights}
+        roundXp={room.myRoundXp}
         newlyUnlocked={room.newlyUnlockedAchievements}
         gameMode={room.rules.gameMode}
         players={room.players}

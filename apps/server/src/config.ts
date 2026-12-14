@@ -1,3 +1,15 @@
+export interface ServerPolicyOverride {
+  allowAvatarUpload?: boolean;
+  allowGuestPlay?: boolean;
+  maxPublicRooms?: number;
+  emptyLobbyTtlSeconds?: number;
+  emptyGameTtlSeconds?: number;
+  idleRoomTtlSeconds?: number;
+  announcement?: string | null;
+}
+
+export const SERVER_BOOT_VERSION = process.env.BUILD_VERSION || Date.now().toString(36);
+
 export const config = {
   port: Number.parseInt(process.env.PORT ?? '3001', 10),
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
@@ -29,6 +41,33 @@ export const config = {
   guestSessionTtlSeconds: 60 * 60 * 24 * 7,
   accountSessionTtlSeconds: 60 * 60 * 24 * 30,
 };
+
+let policyOverrideCache: ServerPolicyOverride = {};
+
+export function setRuntimePolicyCache(next: ServerPolicyOverride): void {
+  policyOverrideCache = next ?? {};
+}
+
+export function getEffectivePolicy() {
+  return {
+    allowAvatarUpload: policyOverrideCache.allowAvatarUpload ?? config.allowAvatarUpload,
+    allowGuestPlay: policyOverrideCache.allowGuestPlay ?? config.allowGuestPlay,
+    maxPublicRooms: Math.max(1, policyOverrideCache.maxPublicRooms ?? config.maxPublicRooms),
+    emptyLobbyTtlSeconds: Math.max(
+      5,
+      policyOverrideCache.emptyLobbyTtlSeconds ?? config.emptyLobbyTtlSeconds,
+    ),
+    emptyGameTtlSeconds: Math.max(
+      10,
+      policyOverrideCache.emptyGameTtlSeconds ?? config.emptyGameTtlSeconds,
+    ),
+    idleRoomTtlSeconds: Math.max(
+      60,
+      policyOverrideCache.idleRoomTtlSeconds ?? config.idleRoomTtlSeconds,
+    ),
+    announcement: policyOverrideCache.announcement ?? null,
+  };
+}
 
 export function isAdminUsername(username: string | null | undefined): boolean {
   if (!username) return false;

@@ -1,10 +1,21 @@
+import type { AvatarFrameId } from '@uno/shared';
 import { isCustomAvatar } from '../lib/avatarImage.ts';
 
 interface AvatarPortraitProps {
   avatar: string;
+  frame?: AvatarFrameId;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   className?: string;
 }
+
+const FRAME_CLASSES: Record<AvatarFrameId, string> = {
+  none: 'border-white',
+  emerald: 'border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_14px_rgba(52,211,153,0.55)]',
+  gold: 'border-[#ffbe3d] ring-2 ring-[#ffbe3d]/60 shadow-[0_0_16px_rgba(255,190,61,0.65)]',
+  neon: 'border-[#28d4f0] ring-2 ring-[#28d4f0]/60 shadow-[0_0_16px_rgba(40,212,240,0.7)]',
+  flame: 'border-orange-500 ring-2 ring-red-500/70 shadow-[0_0_18px_rgba(249,115,22,0.75)]',
+  cosmic: 'border-fuchsia-400 ring-2 ring-purple-400/70 shadow-[0_0_20px_rgba(217,70,239,0.75)]',
+};
 
 const SIZE_MAP = {
   xs: 'h-7 w-7 rounded-lg',
@@ -128,10 +139,16 @@ function renderPortraitSvg(avatar: string) {
   }
 }
 
-export function AvatarPortrait({ avatar, size = 'md', className = '' }: AvatarPortraitProps) {
+export function AvatarPortrait({
+  avatar,
+  frame = 'none',
+  size = 'md',
+  className = '',
+}: AvatarPortraitProps) {
+  const frameCls = FRAME_CLASSES[frame] ?? FRAME_CLASSES.none;
   return (
     <div
-      className={`relative shrink-0 overflow-hidden border-2 border-white bg-slate-900 shadow-lg ${SIZE_MAP[size]} ${className}`}
+      className={`relative shrink-0 overflow-hidden border-2 bg-slate-900 shadow-lg ${frameCls} ${SIZE_MAP[size]} ${className}`}
     >
       {isCustomAvatar(avatar) ? (
         <img src={avatar} alt="" className="h-full w-full object-cover" />

@@ -20,6 +20,7 @@ export function useRoom(token: string | null) {
   const [taunts, setTaunts] = useState<TauntBurst[]>([]);
   const [soundboard, setSoundboard] = useState<SoundboardBurst | null>(null);
   const [nudge, setNudge] = useState<NudgeBurst | null>(null);
+  const [announcement, setAnnouncement] = useState<string | null>(null);
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [takenOver, setTakenOver] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -78,6 +79,9 @@ export function useRoom(token: string | null) {
     const onTakenOver = () => {
       setTakenOver(true);
     };
+    const onAnnouncement = (payload: { message: string | null }) => {
+      setAnnouncement(payload.message ?? null);
+    };
     const onNudged = (burst: NudgeBurst) => {
       setNudge(burst);
       if (burst.targetPlayerId === roomRef.current?.myPlayerId) {
@@ -119,6 +123,7 @@ export function useRoom(token: string | null) {
     socket.on('game:sfx', onSfx);
     socket.on('session:taken_over', onTakenOver);
     socket.on('room:nudged', onNudged);
+    socket.on('server:announcement', onAnnouncement);
 
     if (socket.connected) {
       setConnected(true);
@@ -136,6 +141,7 @@ export function useRoom(token: string | null) {
       socket.off('game:sfx', onSfx);
       socket.off('session:taken_over', onTakenOver);
       socket.off('room:nudged', onNudged);
+      socket.off('server:announcement', onAnnouncement);
     };
   }, [token]);
 
@@ -382,6 +388,8 @@ export function useRoom(token: string | null) {
     taunts,
     soundboard,
     nudge,
+    announcement,
+    setAnnouncement,
     closedReason,
     setClosedReason,
     takenOver,

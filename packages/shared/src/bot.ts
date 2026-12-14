@@ -54,11 +54,23 @@ function cardScore(
   if (card.value === 'wild6') {
     return nextOpponentCardCount <= 3 ? 97 : 25;
   }
+  if (card.value === 'wild5') {
+    return nextOpponentCardCount <= 3 ? 96 : 24;
+  }
   if (card.value === 'wild4') {
     return difficulty === 'hard' ? (nextOpponentCardCount <= 2 ? 95 : 15) : 35;
   }
   if (card.value === 'wild') {
     return difficulty === 'hard' ? 20 : 30;
+  }
+  if (card.value === 'draw5') {
+    return nextOpponentCardCount <= 3 ? 94 : 78;
+  }
+  if (card.value === 'skip_all') {
+    return 88;
+  }
+  if (card.value === 'flip') {
+    return 62;
   }
   if (card.value === 'draw2') {
     return nextOpponentCardCount <= 2 ? 90 : 70;
@@ -135,6 +147,7 @@ export function decideBotMove(
       const stackCard = bot.hand.find(
         (c) =>
           c.value === 'wild4' ||
+          (rules.flipMode && c.value === 'wild5') ||
           (rules.noMercyMode && (c.value === 'wild6' || c.value === 'wild10')),
       );
       if (stackCard) {

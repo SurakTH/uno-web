@@ -4,6 +4,7 @@ import { usePreferences } from '../lib/preferences.tsx';
 
 interface ArenaBackdropProps {
   activeColor?: CardColor;
+  darkSide?: boolean;
 }
 
 const ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: string }> = {
@@ -36,9 +37,33 @@ const ACCENT_RING: Record<CardColor, string> = {
   yellow: 'rgba(245, 158, 11, 0.28)',
 };
 
-export function ArenaBackdrop({ activeColor = 'red' }: ArenaBackdropProps) {
+const DARK_ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: string }> = {
+  red: {
+    bg: 'radial-gradient(circle at 50% 48%, #f472b6 0%, #9d174d 34%, #3b0a27 72%, #13030d 100%)',
+    shard: '#f472b6',
+    wave: 'rgba(244, 114, 182, 0.5)',
+  },
+  blue: {
+    bg: 'radial-gradient(circle at 50% 48%, #5eead4 0%, #0f766e 34%, #042f2e 72%, #021212 100%)',
+    shard: '#2dd4bf',
+    wave: 'rgba(45, 212, 191, 0.5)',
+  },
+  green: {
+    bg: 'radial-gradient(circle at 50% 48%, #c084fc 0%, #6d28d9 34%, #2e1065 72%, #0d041f 100%)',
+    shard: '#c084fc',
+    wave: 'rgba(192, 132, 252, 0.5)',
+  },
+  yellow: {
+    bg: 'radial-gradient(circle at 50% 48%, #fb923c 0%, #c2410c 36%, #431407 74%, #170602 100%)',
+    shard: '#fb923c',
+    wave: 'rgba(251, 146, 60, 0.5)',
+  },
+};
+
+export function ArenaBackdrop({ activeColor = 'red', darkSide = false }: ArenaBackdropProps) {
   const { arenaTheme } = usePreferences();
-  const theme = ARENA_THEMES[activeColor] ?? ARENA_THEMES.red;
+  const palette = darkSide ? DARK_ARENA_THEMES : ARENA_THEMES;
+  const theme = palette[activeColor] ?? palette.red;
   const [waveKey, setWaveKey] = useState(0);
 
   useEffect(() => {

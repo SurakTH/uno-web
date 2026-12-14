@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AuthUser, CardBackSkin, ServerPublicConfig } from '@uno/shared';
+import type { AuthUser, AvatarFrameId, CardBackSkin, ServerPublicConfig } from '@uno/shared';
 import { authApi, configApi, getStoredToken, setStoredToken } from '../lib/api.ts';
 import { disconnectSocket } from '../lib/socket.ts';
 
@@ -100,7 +100,12 @@ export function useAuth() {
   );
 
   const updateProfile = useCallback(
-    async (payload: { displayName?: string; avatar?: string; cardBack?: CardBackSkin }) => {
+    async (payload: {
+      displayName?: string;
+      avatar?: string;
+      avatarFrame?: AvatarFrameId;
+      cardBack?: CardBackSkin;
+    }) => {
       const res = await authApi.updateProfile(payload);
       setUser(res.user);
       return res.user;

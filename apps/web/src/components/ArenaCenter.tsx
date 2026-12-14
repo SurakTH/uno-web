@@ -9,6 +9,7 @@ export type SeatDirection = 'bottom' | 'top' | 'left' | 'right';
 
 interface ArenaCenterProps {
   game: SanitizedGameState;
+  darkSide?: boolean;
   canDraw: boolean;
   drawPromptActive: boolean;
   lastPlayOrigin: SeatDirection;
@@ -49,8 +50,14 @@ const BURST_KEYS = new Set([
   'played_draw2_stack',
   'played_draw2_hit',
   'played_discard_all',
+  'played_flip_dark',
+  'played_flip_light',
+  'played_skip_all',
+  'played_draw5_stack',
+  'played_draw5_hit',
   'played_wild',
   'played_wild4',
+  'played_wild5',
   'played_wild6',
   'played_wild10',
   'player_eliminated',
@@ -62,11 +69,6 @@ const BURST_KEYS = new Set([
   'challenge_lost',
   'played_zero_rotate',
   'played_seven_swap',
-  'disruption_ban_color',
-  'disruption_double_draw',
-  'disruption_reverse_storm',
-  'disruption_gift_card',
-  'disruption_draw_all',
 ]);
 
 const SHAKE_KEYS = new Set([
@@ -140,6 +142,7 @@ const DRAW_FLY_ANIM: Record<SeatDirection, string> = {
 
 export function ArenaCenter({
   game,
+  darkSide = false,
   canDraw,
   drawPromptActive,
   lastPlayOrigin,
@@ -203,14 +206,18 @@ export function ArenaCenter({
               ? `🔒 BAN ${String(summary.params?.color ?? '').toUpperCase()}!`
               : summary.key === 'disruption_double_draw'
                 ? '⚡ 2× DRAW!'
-                : summary.key === 'disruption_reverse_storm'
-                  ? '🌪️ REVERSE STORM!'
-                  : summary.key === 'disruption_gift_card'
-                    ? '🎁 GIFT SWAP!'
-                    : summary.key === 'disruption_draw_all'
-                      ? '💥 ALL +1!'
-                      : summary.key === 'played_skip'
-                        ? 'SKIP!'
+                    : summary.key === 'played_flip_dark'
+                      ? '🌓 DARK SIDE!'
+                      : summary.key === 'played_flip_light'
+                        ? '☀️ LIGHT SIDE!'
+                        : summary.key === 'played_skip_all'
+                          ? '⚡ SKIP ALL!'
+                          : summary.key === 'played_draw5_stack' || summary.key === 'played_draw5_hit'
+                            ? `+${summary.params?.total ?? summary.params?.count ?? 5}!`
+                            : summary.key === 'played_wild5'
+                              ? `+${summary.params?.total ?? 5}!`
+                              : summary.key === 'played_skip'
+                                ? 'SKIP!'
           : summary.key === 'played_reverse'
             ? 'REVERSE!'
             : summary.key === 'played_draw2_stack' || summary.key === 'played_draw2_hit'
@@ -378,7 +385,7 @@ export function ArenaCenter({
                 className="pointer-events-none absolute top-0 left-0 opacity-85"
                 style={{ transform: `rotate(${deg}deg) translate(${(idx - 1) * 3}px, ${(idx % 2) * 3}px)` }}
               >
-                <UnoCard card={c} size="md" />
+                <UnoCard card={c} size="md" darkSide={darkSide} />
               </div>
             );
           })}
@@ -388,7 +395,7 @@ export function ArenaCenter({
             key={game.topCard.id}
             className={`relative z-10 rotate-[3deg] ${THROW_ANIM[lastPlayOrigin]}`}
           >
-            <UnoCard card={game.topCard} size="md" />
+            <UnoCard card={game.topCard} size="md" darkSide={darkSide} />
           </div>
 
           {game.pendingDraw > 0 && (
@@ -420,7 +427,7 @@ export function ArenaCenter({
                         i === game.recentDiscards.length - 1 ? 'ring-2 ring-[#ffbe3d] rounded-md' : 'opacity-80'
                       }`}
                     >
-                      <UnoCard card={c} size="xs" />
+                      <UnoCard card={c} size="xs" darkSide={darkSide} />
                     </div>
                   ))}
                 </div>

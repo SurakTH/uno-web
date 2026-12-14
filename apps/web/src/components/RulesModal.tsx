@@ -10,12 +10,16 @@ interface RulesModalProps {
   onClose: () => void;
 }
 
-const CARD_GUIDE_ITEMS: Array<{ card: Card; titleKey: string; descKey: string }> = [
+const CARD_GUIDE_ITEMS: Array<{ card: Card; titleKey: string; descKey: string; dark?: boolean }> = [
   { card: { id: 'g_skip', color: 'blue', value: 'skip' }, titleKey: 'guideSkip', descKey: 'guideSkipDesc' },
   { card: { id: 'g_rev', color: 'green', value: 'reverse' }, titleKey: 'guideReverse', descKey: 'guideReverseDesc' },
   { card: { id: 'g_d2', color: 'red', value: 'draw2' }, titleKey: 'guideDraw2', descKey: 'guideDraw2Desc' },
   { card: { id: 'g_w', color: 'wild', value: 'wild' }, titleKey: 'guideWild', descKey: 'guideWildDesc' },
   { card: { id: 'g_w4', color: 'wild', value: 'wild4' }, titleKey: 'guideWild4', descKey: 'guideWild4Desc' },
+  { card: { id: 'g_flip', color: 'blue', value: 'flip' }, titleKey: 'guideFlip', descKey: 'guideFlipDesc' },
+  { card: { id: 'g_d5', color: 'red', value: 'draw5' }, titleKey: 'guideDraw5', descKey: 'guideDraw5Desc', dark: true },
+  { card: { id: 'g_sa', color: 'green', value: 'skip_all' }, titleKey: 'guideSkipAll', descKey: 'guideSkipAllDesc', dark: true },
+  { card: { id: 'g_w5', color: 'wild', value: 'wild5' }, titleKey: 'guideWild5', descKey: 'guideWild5Desc', dark: true },
   { card: { id: 'g_da', color: 'red', value: 'discard_all' }, titleKey: 'guideDiscardAll', descKey: 'guideDiscardAllDesc' },
   { card: { id: 'g_w10', color: 'wild', value: 'wild10' }, titleKey: 'guideWild610', descKey: 'guideWild610Desc' },
   { card: { id: 'g_0', color: 'yellow', value: '0' }, titleKey: 'guideZeroSeven', descKey: 'guideZeroSevenDesc' },
@@ -28,6 +32,7 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
   if (!open) return null;
 
   const items = [
+    ['flipMode', 'ruleFlipMode', 'ruleFlipModeDesc'],
     ['noMercyMode', 'ruleNoMercy', 'ruleNoMercyDesc'],
     ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
     ['multiPlayNumbers', 'ruleMultiPlay', 'ruleMultiPlayDesc'],
@@ -139,7 +144,7 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
                 className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/5 p-2.5"
               >
                 <div className="shrink-0">
-                  <UnoCard card={item.card} size="xs" />
+                  <UnoCard card={item.card} size="xs" darkSide={item.dark} />
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-[#ffbe3d]">{t(item.titleKey)}</div>

@@ -6,6 +6,7 @@ interface UnoCardProps {
   card?: Card;
   faceDown?: boolean;
   cardBack?: CardBackSkin;
+  darkSide?: boolean;
   locked?: boolean;
   size?: 'xs' | 'sm' | 'hand' | 'md' | 'lg';
   playable?: boolean;
@@ -44,6 +45,16 @@ const BACK_SKINS: Record<
     oval: 'bg-gradient-to-br from-[#a855f7] via-[#6d28d9] to-[#2563eb]',
     text: 'text-[#fde047]',
   },
+  prism: {
+    shell: 'bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#312e81]',
+    oval: 'bg-gradient-to-r from-[#ec4899] via-[#f59e0b] to-[#06b6d4]',
+    text: 'text-[#ffffff]',
+  },
+  obsidian: {
+    shell: 'bg-gradient-to-br from-[#09090b] via-[#18181b] to-[#000000]',
+    oval: 'bg-gradient-to-br from-[#fbbf24] via-[#d97706] to-[#78350f]',
+    text: 'text-[#fef3c7]',
+  },
 };
 
 const COLOR_STYLES: Record<CardColor | 'wild', { bg: string; shape: string; code: string }> = {
@@ -52,6 +63,42 @@ const COLOR_STYLES: Record<CardColor | 'wild', { bg: string; shape: string; code
   green: { bg: 'bg-gradient-to-br from-[#5de04c] via-[#2fb327] to-[#117311]', shape: '▲', code: 'G' },
   yellow: { bg: 'bg-gradient-to-br from-[#ffe23b] via-[#f7b900] to-[#c98400]', shape: '★', code: 'Y' },
   wild: { bg: 'bg-gradient-to-br from-[#27272f] via-[#12131a] to-[#07070a]', shape: '✦', code: 'W' },
+};
+
+const DARK_COLOR_STYLES: Record<
+  CardColor | 'wild',
+  { bg: string; ovalBorder: string; shape: string; code: string }
+> = {
+  red: {
+    bg: 'bg-gradient-to-br from-[#3b0a27] via-[#9d174d] to-[#db2777]',
+    ovalBorder: 'border-[#f472b6]',
+    shape: '♥',
+    code: 'P',
+  },
+  blue: {
+    bg: 'bg-gradient-to-br from-[#042f2e] via-[#0f766e] to-[#14b8a6]',
+    ovalBorder: 'border-[#5eead4]',
+    shape: '◈',
+    code: 'T',
+  },
+  green: {
+    bg: 'bg-gradient-to-br from-[#2e1065] via-[#6d28d9] to-[#9333ea]',
+    ovalBorder: 'border-[#c084fc]',
+    shape: '⬡',
+    code: 'U',
+  },
+  yellow: {
+    bg: 'bg-gradient-to-br from-[#431407] via-[#c2410c] to-[#f97316]',
+    ovalBorder: 'border-[#fdba74]',
+    shape: '☀',
+    code: 'O',
+  },
+  wild: {
+    bg: 'bg-gradient-to-br from-[#09090b] via-[#18181b] to-[#000000]',
+    ovalBorder: 'border-[#f472b6]',
+    shape: '✦',
+    code: 'W',
+  },
 };
 
 const SIZE_CLASSES = {
@@ -66,17 +113,26 @@ function pipLabel(value: Card['value']): string {
   switch (value) {
     case 'skip':
       return '⊘';
+    case 'skip_all':
+      return '⊘⊘';
+    case 'flip':
+      return '🌓';
     case 'reverse':
       return '⇄';
     case 'draw2':
       return '+2';
+    case 'draw5':
+      return '+5';
     case 'discard_all':
       return 'ALL';
     case 'wild':
       return 'W';
     case 'wild4':
       return '+4';
+    case 'wild5':
+      return '+5';
     case 'wild6':
+      return '+6';
       return '+6';
     case 'wild10':
       return '+10';
@@ -110,11 +166,43 @@ function CenterArt({ value }: { value: Card['value'] }) {
     );
   }
 
-  if (value === 'wild6' || value === 'wild10') {
+  if (value === 'wild5' || value === 'wild6' || value === 'wild10') {
     return (
       <span className="uno-card-text font-display text-xl font-black leading-none text-[#ffbe3d] sm:text-2xl">
-        {value === 'wild6' ? '+6' : '+10'}
+        {value === 'wild5' ? '+5' : value === 'wild6' ? '+6' : '+10'}
       </span>
+    );
+  }
+
+  if (value === 'draw5') {
+    return (
+      <span className="uno-card-text font-display text-2xl font-black leading-none text-white sm:text-3xl">
+        +5
+      </span>
+    );
+  }
+
+  if (value === 'flip') {
+    return (
+      <div className="flex flex-col items-center">
+        <span className="text-xl leading-none drop-shadow sm:text-2xl">🌓</span>
+        <span className="uno-card-pip mt-0.5 font-display text-[9px] font-black tracking-wider text-white">
+          FLIP
+        </span>
+      </div>
+    );
+  }
+
+  if (value === 'skip_all') {
+    return (
+      <div className="flex flex-col items-center">
+        <span className="uno-card-text font-display text-xl font-black leading-none text-white sm:text-2xl">
+          ⊘⊘
+        </span>
+        <span className="uno-card-pip font-display text-[8px] font-black tracking-tight text-[#ffbe3d]">
+          ALL
+        </span>
+      </div>
     );
   }
 
@@ -190,6 +278,7 @@ export function UnoCard({
   card,
   faceDown = false,
   cardBack = 'classic',
+  darkSide = false,
   locked = false,
   size = 'md',
   playable = false,
@@ -234,7 +323,9 @@ export function UnoCard({
     );
   }
 
-  const style = COLOR_STYLES[card.color];
+  const style = darkSide ? DARK_COLOR_STYLES[card.color] : COLOR_STYLES[card.color];
+  const ovalBorder = darkSide ? DARK_COLOR_STYLES[card.color].ovalBorder : 'border-white/95';
+  const cardBorder = darkSide ? 'border-[#18181b] ring-1 ring-white/60' : 'border-white';
   const pip = pipLabel(card.value);
 
   return (
@@ -243,7 +334,7 @@ export function UnoCard({
       onClick={onClick}
       disabled={!onClick || disabled}
       aria-label={`${card.color} ${card.value}`}
-      className={`relative flex select-none flex-col items-center justify-center overflow-hidden border-[3px] sm:border-[4px] border-white transition-all duration-150 ease-out ${sizeCls} ${style.bg} ${stackShadow} ${
+      className={`relative flex select-none flex-col items-center justify-center overflow-hidden border-[3px] sm:border-[4px] ${cardBorder} transition-all duration-150 ease-out ${sizeCls} ${style.bg} ${stackShadow} ${
         playable
           ? 'cursor-pointer brightness-105 ring-2 ring-[#fff6a9] shadow-[0_0_20px_rgba(255,230,120,0.55)]'
           : onClick && !disabled
@@ -281,8 +372,8 @@ export function UnoCard({
         </span>
       )}
 
-      {/* Tilted white oval border */}
-      <div className="flex h-[70%] w-[84%] -rotate-[22deg] items-center justify-center rounded-[50%] border-[2.5px] border-white/95 bg-black/10 shadow-inner">
+      {/* Tilted oval border */}
+      <div className={`flex h-[70%] w-[84%] -rotate-[22deg] items-center justify-center rounded-[50%] border-[2.5px] ${ovalBorder} bg-black/15 shadow-inner`}>
         <div className="rotate-[22deg]">
           <CenterArt value={card.value} />
         </div>

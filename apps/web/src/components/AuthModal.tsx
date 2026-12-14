@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Lock, Trash2, X } from 'lucide-react';
-import type { AuthUser, CardBackSkin } from '@uno/shared';
+import type { AuthUser, AvatarFrameId, CardBackSkin } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { compressAvatarFile, isCustomAvatar } from '../lib/avatarImage.ts';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
@@ -24,6 +24,7 @@ interface AuthModalProps {
   onUpdateProfile: (payload: {
     displayName?: string;
     avatar?: string;
+    avatarFrame?: AvatarFrameId;
     cardBack?: CardBackSkin;
   }) => Promise<unknown>;
   onLogin: (username: string, password: string) => Promise<unknown>;

@@ -2,6 +2,8 @@ import { CARD_COLORS, createUnoDeck, drawCardsFromPiles, NUMBER_VALUES, shuffle 
 import type {
   Card,
   CardColor,
+  DisruptionEvent,
+  DisruptionType,
   GameLogEntry,
   GameState,
   HouseRules,
@@ -30,6 +32,7 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   targetScore: 0,
   chaosMode: false,
   noMercyMode: false,
+  flipMode: false,
   startingHandSize: 7,
 };
 
@@ -77,15 +80,30 @@ export function clampRules(
       merged.botSpeed === 'fast' ? 1.5 : merged.botSpeed === 'slow' ? 4.5 : 3;
   }
 
+  // Mutually exclusive special deck modes
+  if (patch.flipMode === true) {
+    merged.noMercyMode = false;
+  } else if (patch.noMercyMode === true) {
+    merged.flipMode = false;
+  }
+  merged.flipMode = Boolean(merged.flipMode && !merged.noMercyMode);
+
   return merged;
 }
 
 export function calculateCardPoints(card: Card): number {
-  if (card.value === 'wild' || card.value === 'wild4' || card.value === 'wild6' || card.value === 'wild10') {
+  if (
+    card.value === 'wild' ||
+    card.value === 'wild4' ||
+    card.value === 'wild5' ||
+    card.value === 'wild6' ||
+    card.value === 'wild10'
+  ) {
     return 50;
   }
-  if (card.value === 'discard_all') return 30;
-  if (card.value === 'skip' || card.value === 'reverse' || card.value === 'draw2') return 20;
+  if (card.value === 'discard_all' || card.value === 'skip_all') return 30;
+  if (card.value === 'draw5') return 25;
+  if (card.value === 'skip' || card.value === 'reverse' || card.value === 'draw2' || card.value === 'flip') return 20;
   const n = Number.parseInt(card.value, 10);
   return Number.isNaN(n) ? 0 : n;
 }
@@ -104,6 +122,8 @@ function createInitialRoundStats(players: readonly PlayerSeat[]): Record<string,
       maxHandSize: p.hand.length,
       challengeWins: 0,
       jumpIns: 0,
+      actionsPlayed: 0,
+      unoCalls: 0,
     };
   }
   return stats;
@@ -136,18 +156,32 @@ export function nextActivePlayerIndex(
 function drawCardRank(val: Card['value'] | GameState['pendingDrawType']): number {
   if (val === 'draw2') return 2;
   if (val === 'wild4') return 4;
+  if (val === 'draw5' || val === 'wild5') return 5;
   if (val === 'wild6') return 6;
   if (val === 'wild10') return 10;
   return 0;
+}
+
+function flipCardFace(card: Card): Card {
+  if (!card.alt) return card;
+  return {
+    id: card.id,
+    color: card.alt.color,
+    value: card.alt.value,
+    alt: { color: card.color, value: card.value },
+  };
 }
 
 function isActionOrWild(card: Card): boolean {
   return (
     card.color === 'wild' ||
     card.value === 'skip' ||
+    card.value === 'skip_all' ||
     card.value === 'reverse' ||
     card.value === 'draw2' ||
-    card.value === 'discard_all'
+    card.value === 'draw5' ||
+    card.value === 'discard_all' ||
+    card.value === 'flip'
   );
 }
 
@@ -272,6 +306,8 @@ function cloneRoundStats(
           maxHandSize: p.hand.length,
           challengeWins: 0,
           jumpIns: 0,
+          actionsPlayed: 0,
+          unoCalls: 0,
         };
   }
   return next;
@@ -413,23 +449,33 @@ function applyChaosTick(
   let turnsUntil = (game.turnsUntilDisruption ?? 6) - 1;
   let sfx = result.sfx;
   let log = result.log;
+  let lastDisruptionEvent: DisruptionEvent | null | undefined = game.lastDisruptionEvent;
 
   if (turnsUntil <= 0) {
     turnsUntil = 6;
     const roll = Math.floor(rng() * 5);
     sfx = 'chaos';
+    let evType: DisruptionType = 'chaos_draw_all';
+    let evBanned: CardColor | undefined;
+    let evTurns: number | undefined;
 
     if (roll === 0) {
       const candidates = CARD_COLORS.filter((c) => c !== game.activeColor);
       const bannedColor = candidates[Math.floor(rng() * candidates.length)] ?? 'yellow';
       activeDisruption = { type: 'ban_color', bannedColor, turnsRemaining: 4 };
       log = makeLog('disruption_ban_color', { color: bannedColor });
+      evType = 'ban_color';
+      evBanned = bannedColor;
+      evTurns = 4;
     } else if (roll === 1) {
       activeDisruption = { type: 'double_draw', turnsRemaining: 4 };
       log = makeLog('disruption_double_draw');
+      evType = 'double_draw';
+      evTurns = 4;
     } else if (roll === 2) {
       game = { ...game, direction: game.direction === 1 ? -1 : 1 };
       log = makeLog('disruption_reverse_storm');
+      evType = 'reverse_storm';
     } else if (roll === 3) {
       // Gift 1 random card from each player holding >=2 cards to next player
       const n = players.length;
@@ -448,6 +494,7 @@ function applyChaosTick(
         p.calledUno = p.hand.length === 1;
       }
       log = makeLog('disruption_gift_card');
+      evType = 'gift_card';
     } else {
       // Everyone draws 1 card (active players only)
       let drawPile = [...game.drawPile];
@@ -464,7 +511,16 @@ function applyChaosTick(
       }
       game = { ...game, drawPile, discardPile, reshuffleSeq };
       log = makeLog('disruption_draw_all');
+      evType = 'chaos_draw_all';
     }
+
+    lastDisruptionEvent = {
+      id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: evType,
+      bannedColor: evBanned,
+      turnsRemaining: evTurns,
+      timestamp: Date.now(),
+    };
   }
 
   const nextRoundStats = cloneRoundStats(players, game.roundStats);
@@ -477,6 +533,7 @@ function applyChaosTick(
         ...game,
         activeDisruption,
         turnsUntilDisruption: turnsUntil,
+        lastDisruptionEvent,
         roundStats: nextRoundStats,
         lastActionSummary: log ?? game.lastActionSummary,
       },
@@ -538,7 +595,7 @@ export function startNewGame(
     throw new Error('TEAM_2V2_REQUIRES_4');
   }
 
-  let deck = shuffle(createUnoDeck(rules.noMercyMode), rng);
+  let deck = shuffle(createUnoDeck(rules.noMercyMode, Boolean(rules.flipMode), rng), rng);
   const players = clonePlayers(playersInput);
   const rawHand = Number(rules.startingHandSize || 7);
   const handCount = Number.isFinite(rawHand) ? Math.max(2, Math.min(12, Math.round(rawHand))) : 7;
@@ -570,6 +627,8 @@ export function startNewGame(
     currentPlayerIndex: 0,
     pendingDraw: 0,
     pendingDrawType: null,
+    flipSide: 'light',
+    flipSeq: 0,
     hasDrawnThisTurn: false,
     lastDrawnCardId: null,
     pendingWildCardId: null,
@@ -583,6 +642,7 @@ export function startNewGame(
     lastRoundPoints: 0,
     activeDisruption: null,
     turnsUntilDisruption: rules.chaosMode ? 6 : 0,
+    lastDisruptionEvent: null,
     turnSeq: 1,
     turnDeadlineMs: computeDeadline(rules),
     paused: false,
@@ -655,6 +715,20 @@ export function getPlayableCardIds(
       if (!rules.stackDraw4) return [];
       return current.hand.filter((c) => c.value === 'wild4').map((c) => c.id);
     }
+    if (game.pendingDrawType === 'draw5') {
+      return current.hand
+        .filter((c) => {
+          if (bannedColor && c.color === bannedColor) return false;
+          if (rules.stackDraw2 && c.value === 'draw5') return true;
+          if (rules.stackDraw2 && rules.stackDraw4 && c.value === 'wild5') return true;
+          return false;
+        })
+        .map((c) => c.id);
+    }
+    if (game.pendingDrawType === 'wild5') {
+      if (!rules.stackDraw4) return [];
+      return current.hand.filter((c) => c.value === 'wild5').map((c) => c.id);
+    }
     return [];
   }
 
@@ -705,10 +779,17 @@ export function playCard(
   let discardPile = [...gameInput.discardPile, card];
   let reshuffleSeq = gameInput.reshuffleSeq ?? 0;
   const roundStats = cloneRoundStats(players, gameInput.roundStats);
+  if (isActionOrWild(card)) {
+    roundStats[player.id].actionsPlayed = (roundStats[player.id].actionsPlayed ?? 0) + 1;
+  }
   if (card.value === 'draw2') {
     roundStats[player.id].penaltiesDealt += 2;
+  } else if (card.value === 'draw5') {
+    roundStats[player.id].penaltiesDealt += 5;
   } else if (card.value === 'wild4') {
     roundStats[player.id].penaltiesDealt += 4;
+  } else if (card.value === 'wild5') {
+    roundStats[player.id].penaltiesDealt += 5;
   } else if (card.value === 'wild6') {
     roundStats[player.id].penaltiesDealt += 6;
   } else if (card.value === 'wild10') {
@@ -717,6 +798,8 @@ export function playCard(
   let direction = gameInput.direction;
   let pendingDraw = gameInput.pendingDraw;
   let pendingDrawType = gameInput.pendingDrawType;
+  let flipSide = gameInput.flipSide ?? 'light';
+  let flipSeq = gameInput.flipSeq ?? 0;
   let actionCardsPlayed = (gameInput.actionCardsPlayed ?? 0) + (isActionOrWild(card) ? 1 : 0);
   let biggestDrawHit = gameInput.biggestDrawHit ?? null;
   let activeColor: CardColor = card.color === 'wild' ? previousActiveColor : card.color;
@@ -790,6 +873,27 @@ export function playCard(
     nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 2);
     sfx = 'action';
     log = makeLog('played_skip', { player: player.displayName });
+  } else if (card.value === 'skip_all') {
+    nextIdx = playerIdx;
+    sfx = 'action';
+    log = makeLog('played_skip_all', { player: player.displayName });
+  } else if (card.value === 'flip') {
+    flipSide = flipSide === 'dark' ? 'light' : 'dark';
+    flipSeq += 1;
+    drawPile = drawPile.map(flipCardFace);
+    discardPile = discardPile.map(flipCardFace);
+    for (const p of players) {
+      p.hand = p.hand.map(flipCardFace);
+    }
+    const newTop = discardPile[discardPile.length - 1];
+    if (newTop && newTop.color !== 'wild') {
+      activeColor = newTop.color;
+    }
+    nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
+    sfx = 'flip';
+    log = makeLog(flipSide === 'dark' ? 'played_flip_dark' : 'played_flip_light', {
+      player: player.displayName,
+    });
   } else if (card.value === 'reverse') {
     const activeCount = players.filter((p) => !p.eliminated).length;
     if (activeCount <= 2) {
@@ -887,6 +991,36 @@ export function playCard(
       pendingDrawType = null;
       nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 2);
     }
+  } else if (card.value === 'draw5') {
+    pendingDraw += 5;
+    pendingDrawType = 'draw5';
+    sfx = 'penalty';
+
+    if (rules.stackDraw2) {
+      nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
+      log = makeLog('played_draw5_stack', { player: player.displayName, total: pendingDraw });
+    } else {
+      const victimIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
+      const res = drawCardsFromPiles(drawPile, discardPile, pendingDraw, rng);
+      if (res.reshuffled) reshuffleSeq += 1;
+      drawPile = res.drawPile;
+      discardPile = res.discardPile;
+      players[victimIdx].hand.push(...res.drawn);
+      players[victimIdx].calledUno = false;
+      biggestDrawHit = recordBiggestDrawHit(
+        biggestDrawHit,
+        players[victimIdx].displayName,
+        res.drawn.length,
+      );
+      log = makeLog('played_draw5_hit', {
+        player: player.displayName,
+        target: players[victimIdx].displayName,
+        count: res.drawn.length,
+      });
+      pendingDraw = 0;
+      pendingDrawType = null;
+      nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 2);
+    }
   } else if (card.value === 'wild') {
     sfx = 'action';
     if (chosenColor) {
@@ -927,8 +1061,8 @@ export function playCard(
       nextIdx = playerIdx;
       log = makeLog('choosing_color', { player: player.displayName });
     }
-  } else if (card.value === 'wild6' || card.value === 'wild10') {
-    const addAmt = card.value === 'wild6' ? 6 : 10;
+  } else if (card.value === 'wild5' || card.value === 'wild6' || card.value === 'wild10') {
+    const addAmt = card.value === 'wild5' ? 5 : card.value === 'wild6' ? 6 : 10;
     sfx = 'penalty';
     pendingDraw += addAmt;
     pendingDrawType = card.value;
@@ -936,11 +1070,14 @@ export function playCard(
       activeColor = chosenColor;
       phase = 'playing';
       nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
-      log = makeLog(card.value === 'wild6' ? 'played_wild6' : 'played_wild10', {
-        player: player.displayName,
-        color: chosenColor,
-        total: pendingDraw,
-      });
+      log = makeLog(
+        card.value === 'wild5' ? 'played_wild5' : card.value === 'wild6' ? 'played_wild6' : 'played_wild10',
+        {
+          player: player.displayName,
+          color: chosenColor,
+          total: pendingDraw,
+        },
+      );
     } else {
       phase = 'awaiting_wild_color';
       pendingWildCardId = card.id;
@@ -1014,6 +1151,8 @@ export function playCard(
       currentPlayerIndex: nextIdx,
       pendingDraw,
       pendingDrawType,
+      flipSide,
+      flipSeq,
       hasDrawnThisTurn: false,
       lastDrawnCardId: null,
       pendingWildCardId,
@@ -1054,6 +1193,7 @@ export function chooseWildColor(
   const players = clonePlayers(playersInput);
   const topCard = gameInput.discardPile[gameInput.discardPile.length - 1];
   const isWild4 = topCard?.value === 'wild4';
+  const isWild5 = topCard?.value === 'wild5';
   const isWild6 = topCard?.value === 'wild6';
   const isWild10 = topCard?.value === 'wild10';
   const nextIdx = nextActivePlayerIndex(players, gameInput.currentPlayerIndex, gameInput.direction, 1);
@@ -1064,7 +1204,13 @@ export function chooseWildColor(
         color,
         total: gameInput.pendingDraw,
       })
-    : isWild6
+    : isWild5
+      ? makeLog('played_wild5', {
+          player: current.displayName,
+          color,
+          total: gameInput.pendingDraw,
+        })
+      : isWild6
       ? makeLog('played_wild6', {
           player: current.displayName,
           color,
@@ -1816,6 +1962,8 @@ export function callUno(
   }
 
   player.calledUno = true;
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
+  roundStats[playerId].unoCalls = (roundStats[playerId].unoCalls ?? 0) + 1;
   const unoVulnerablePlayerId =
     gameInput.unoVulnerablePlayerId === playerId ? null : gameInput.unoVulnerablePlayerId;
   const log = makeLog('called_uno', { player: player.displayName });
@@ -1824,6 +1972,7 @@ export function callUno(
     players,
     game: {
       ...gameInput,
+      roundStats,
       unoVulnerablePlayerId,
       lastActionSummary: log,
     },
@@ -1902,7 +2051,9 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     id: p.id,
     displayName: p.displayName,
     avatar: p.avatar,
+    avatarFrame: p.avatarFrame ?? 'none',
     cardBack: p.cardBack ?? 'classic',
+    level: p.level,
     isBot: p.isBot,
     botDifficulty: p.botDifficulty,
     isHost: p.isHost,
@@ -1937,6 +2088,8 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       currentPlayerIndex: g.currentPlayerIndex,
       pendingDraw: g.pendingDraw,
       pendingDrawType: g.pendingDrawType,
+      flipSide: g.flipSide ?? 'light',
+      flipSeq: g.flipSeq ?? 0,
       hasDrawnThisTurn: g.hasDrawnThisTurn,
       lastDrawnCardId: g.lastDrawnCardId,
       wild4PlayerId: g.wild4PlayerId,
@@ -1947,6 +2100,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       lastRoundPoints: g.lastRoundPoints ?? 0,
       activeDisruption: g.activeDisruption ?? null,
       turnsUntilDisruption: g.turnsUntilDisruption ?? 0,
+      lastDisruptionEvent: g.lastDisruptionEvent ?? null,
       turnSeq: g.turnSeq,
       turnDeadlineMs: g.turnDeadlineMs,
       paused: Boolean(g.paused),
@@ -1998,6 +2152,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     matchWinnerId: room.matchWinnerId ?? null,
     matchWinnerTeam: room.matchWinnerTeam ?? null,
     newlyUnlockedAchievements: room.roundUnlockedByUser?.[viewerId] ?? [],
+    myRoundXp: room.roundXpByUser?.[viewerId] ?? null,
     myPlayerId: viewerId,
     myHand: viewerSeat ? viewerSeat.hand : [],
     partnerId,

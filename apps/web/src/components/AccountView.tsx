@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, Camera, Check, Eye, History, Lock, LogOut, Palette, ShieldCheck, Sparkles, Trash2, UserCheck } from 'lucide-react';
-import type { AuthUser, CardBackSkin, MatchHistoryEntry } from '@uno/shared';
+import {
+  AVATAR_FRAME_UNLOCK_LEVEL,
+  CARD_BACK_UNLOCK_LEVEL,
+  computeLevelInfo,
+  isCardBackUnlocked,
+  isFrameUnlocked,
+} from '@uno/shared';
+import type { AuthUser, AvatarFrameId, CardBackSkin, MatchHistoryEntry } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { authApi } from '../lib/api.ts';
 import { compressAvatarFile, isCustomAvatar } from '../lib/avatarImage.ts';
@@ -16,7 +23,10 @@ const CARD_BACK_SKINS: Array<{ id: CardBackSkin; labelKey: string }> = [
   { id: 'cyber', labelKey: 'skinCyber' },
   { id: 'sakura', labelKey: 'skinSakura' },
   { id: 'galaxy', labelKey: 'skinGalaxy' },
+  { id: 'prism', labelKey: 'back_prism' },
+  { id: 'obsidian', labelKey: 'back_obsidian' },
 ];
+const AVATAR_FRAMES: AvatarFrameId[] = ['none', 'emerald', 'gold', 'neon', 'flame', 'cosmic'];
 const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string }> = [
   { id: 'neon', labelKey: 'themeNeon' },
   { id: 'emerald', labelKey: 'themeEmerald' },
@@ -29,6 +39,7 @@ interface AccountViewProps {
   onUpdateProfile: (payload: {
     displayName?: string;
     avatar?: string;
+    avatarFrame?: AvatarFrameId;
     cardBack?: CardBackSkin;
   }) => Promise<unknown>;
   onLogin: (username: string, password: string) => Promise<unknown>;
@@ -58,6 +69,7 @@ export function AccountView({
 
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [avatar, setAvatar] = useState(user?.avatar ?? '🦊');
+  const [avatarFrame, setAvatarFrame] = useState<AvatarFrameId>(user?.avatarFrame ?? 'none');
   const [cardBack, setCardBack] = useState<CardBackSkin>(user?.cardBack ?? 'classic');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -96,9 +108,14 @@ export function AccountView({
     if (user) {
       setDisplayName(user.displayName);
       setAvatar(user.avatar);
+      setAvatarFrame(user.avatarFrame ?? 'none');
       setCardBack(user.cardBack ?? 'classic');
     }
   }, [user]);
+
+  const levelInfo = computeLevelInfo(user?.stats?.xp ?? 0);
+  const myLevel = user && !user.isGuest ? levelInfo.level : 1;
+  const dailyQuests = user?.stats?.dailyQuests ?? [];
 
   const mapError = (msg: string) => {
     if (msg === 'USERNAME_INVALID') return t('errUsernameInvalid');
@@ -108,6 +125,7 @@ export function AccountView({
     if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') return t('errAccountForAvatar');
     if (msg === 'AVATAR_UPLOAD_DISABLED') return t('avatarUploadDisabledNotice');
     if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
+    if (msg === 'COSMETIC_LOCKED') return t('COSMETIC_LOCKED');
     return msg;
   };
 
@@ -119,6 +137,7 @@ export function AccountView({
       await onUpdateProfile({
         displayName: displayName.trim() || user?.displayName,
         avatar,
+        avatarFrame,
         cardBack,
       });
       setSavedToast(true);
@@ -210,6 +229,67 @@ export function AccountView({
               <div className="text-xs text-slate-300">{t('statStreak')}</div>
             </div>
           </div>
+
+          {user && !user.isGuest && (
+            <div className="mt-4 rounded-2xl border border-white/10 bg-black/35 p-3">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-[#ffbe3d]">
+                  {t('xpLevelLabel', { level: levelInfo.level })} • {t(levelInfo.rankKey)}
+                </span>
+                <span className="tabular-nums text-slate-300">{levelInfo.totalXp} XP</span>
+              </div>
+              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#ffbe3d] to-[#28d4f0] transition-all duration-300"
+                  style={{ width: `${levelInfo.progressPct}%` }}
+                />
+              </div>
+              {levelInfo.nextLevelXp > 0 && (
+                <div className="mt-1 text-right text-[10px] text-slate-400 tabular-nums">
+                  {t('xpToNext', { xp: levelInfo.nextLevelXp - levelInfo.currentXp })}
+                </div>
+              )}
+
+              {dailyQuests.length > 0 && (
+                <div className="mt-3 border-t border-white/10 pt-2.5">
+                  <div className="mb-1.5 text-[11px] font-black text-[#28d4f0]">
+                    {t('dailyQuestsTitle')}
+                  </div>
+                  <div className="space-y-1.5">
+                    {dailyQuests.map((q) => (
+                      <div
+                        key={q.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-2.5 py-1.5 text-[11px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-white">
+                            {t(`quest_${q.id}`)}
+                          </div>
+                          <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/10">
+                            <div
+                              className={`h-full ${q.completed ? 'bg-emerald-400' : 'bg-[#ffbe3d]'}`}
+                              style={{
+                                width: `${Math.min(100, Math.round((q.progress / q.target) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
+                            q.completed
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-white/10 text-[#ffbe3d]'
+                          }`}
+                        >
+                          {q.completed ? t('questDoneBadge') : `${q.progress}/${q.target}`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {user?.isGuest && (
             <div className="mt-4 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/10 p-3 text-center text-xs font-medium text-[#ffbe3d]">
@@ -414,24 +494,65 @@ export function AccountView({
 
             <div>
               <label className="mb-2 block text-sm font-semibold text-slate-300">
+                {t('avatarFrameLabel')}
+              </label>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {AVATAR_FRAMES.map((fr) => {
+                  const unlocked = isFrameUnlocked(fr, myLevel);
+                  const reqLv = AVATAR_FRAME_UNLOCK_LEVEL[fr];
+                  return (
+                    <button
+                      key={fr}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => setAvatarFrame(fr)}
+                      className={`flex flex-col items-center gap-1 rounded-2xl p-2 transition-transform ${
+                        avatarFrame === fr
+                          ? 'scale-105 bg-[#ffbe3d]/20 ring-2 ring-[#ffbe3d]'
+                          : unlocked
+                            ? 'bg-white/5 opacity-85 hover:opacity-100'
+                            : 'cursor-not-allowed bg-black/35 opacity-45'
+                      }`}
+                    >
+                      <AvatarPortrait avatar={avatar} frame={fr} size="sm" />
+                      <span className="text-[10px] font-bold text-slate-200">
+                        {unlocked ? t(`frame_${fr}`) : `🔒 ${t('unlockAtLv', { lv: reqLv })}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-300">
                 {t('cardBackLabel')}
               </label>
-              <div className="grid grid-cols-5 gap-2">
-                {CARD_BACK_SKINS.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setCardBack(s.id)}
-                    className={`flex flex-col items-center gap-1 rounded-2xl p-2 transition-transform ${
-                      cardBack === s.id
-                        ? 'scale-105 bg-[#ffbe3d]/20 ring-2 ring-[#ffbe3d]'
-                        : 'bg-white/5 opacity-80 hover:opacity-100'
-                    }`}
-                  >
-                    <UnoCard faceDown cardBack={s.id} size="xs" />
-                    <span className="text-[11px] font-bold text-slate-200">{t(s.labelKey)}</span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                {CARD_BACK_SKINS.map((s) => {
+                  const unlocked = isCardBackUnlocked(s.id, myLevel);
+                  const reqLv = CARD_BACK_UNLOCK_LEVEL[s.id];
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => setCardBack(s.id)}
+                      className={`flex flex-col items-center gap-1 rounded-2xl p-2 transition-transform ${
+                        cardBack === s.id
+                          ? 'scale-105 bg-[#ffbe3d]/20 ring-2 ring-[#ffbe3d]'
+                          : unlocked
+                            ? 'bg-white/5 opacity-80 hover:opacity-100'
+                            : 'cursor-not-allowed bg-black/35 opacity-45'
+                      }`}
+                    >
+                      <UnoCard faceDown cardBack={s.id} size="xs" />
+                      <span className="text-[10px] font-bold text-slate-200">
+                        {unlocked ? t(s.labelKey) : `🔒 ${t('unlockAtLv', { lv: reqLv })}`}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

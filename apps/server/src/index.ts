@@ -4,8 +4,23 @@ import express from 'express';
 import { Server } from 'socket.io';
 import type { ClientToServerEvents, ServerToClientEvents } from '@uno/shared';
 import { createAuthRouter, extractBearerToken } from './auth.js';
-import { config, isAdminUsername } from './config.js';
-import { getLeaderboard, loadSession, pingRedis, redis } from './redis.js';
+import {
+  config,
+  getEffectivePolicy,
+  isAdminUsername,
+  SERVER_BOOT_VERSION,
+  setRuntimePolicyCache,
+} from './config.js';
+import {
+  getLeaderboard,
+  loadServerPolicyOverride,
+  loadSession,
+  pingRedis,
+  redis,
+  resetServerPolicyOverride,
+  saveServerPolicyOverride,
+  type ServerPolicyOverride,
+} from './redis.js';
 import { RoomManager } from './roomManager.js';
 import { attachSocketHandlers } from './socketHandlers.js';
 
@@ -33,11 +48,18 @@ app.get('/api/health', async (_req, res) => {
   res.json({ status: 'ok', redis: 'ok' });
 });
 
+app.get('/api/version', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ version: SERVER_BOOT_VERSION });
+});
+
 app.get('/api/config', (_req, res) => {
+  const pol = getEffectivePolicy();
   res.json({
-    allowAvatarUpload: config.allowAvatarUpload,
-    allowGuestPlay: config.allowGuestPlay,
-    maxPublicRooms: config.maxPublicRooms,
+    allowAvatarUpload: pol.allowAvatarUpload,
+    allowGuestPlay: pol.allowGuestPlay,
+    maxPublicRooms: pol.maxPublicRooms,
+    announcement: pol.announcement,
   });
 });
 
@@ -91,6 +113,81 @@ app.post('/api/admin/rooms/cleanup', async (req, res) => {
   }
 });
 
+app.get('/api/admin/overview', async (req, res) => {
+  try {
+    if (!(await requireAdmin(req, res))) return;
+    const [overview, redisOk] = await Promise.all([roomManager.getAdminOverview(), pingRedis()]);
+    res.json({
+      ...overview,
+      redisOk,
+      version: SERVER_BOOT_VERSION,
+      policy: getEffectivePolicy(),
+      envDefaults: {
+        allowAvatarUpload: config.allowAvatarUpload,
+        allowGuestPlay: config.allowGuestPlay,
+        maxPublicRooms: config.maxPublicRooms,
+        emptyLobbyTtlSeconds: config.emptyLobbyTtlSeconds,
+        emptyGameTtlSeconds: config.emptyGameTtlSeconds,
+        idleRoomTtlSeconds: config.idleRoomTtlSeconds,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.patch('/api/admin/policy', async (req, res) => {
+  try {
+    if (!(await requireAdmin(req, res))) return;
+    const body = req.body ?? {};
+    const patch: Partial<ServerPolicyOverride> = {};
+    if (typeof body.allowAvatarUpload === 'boolean') {
+      patch.allowAvatarUpload = body.allowAvatarUpload;
+    }
+    if (typeof body.allowGuestPlay === 'boolean') {
+      patch.allowGuestPlay = body.allowGuestPlay;
+    }
+    if (typeof body.maxPublicRooms === 'number' && Number.isFinite(body.maxPublicRooms)) {
+      patch.maxPublicRooms = Math.max(1, Math.min(500, Math.round(body.maxPublicRooms)));
+    }
+    if (typeof body.emptyLobbyTtlSeconds === 'number' && Number.isFinite(body.emptyLobbyTtlSeconds)) {
+      patch.emptyLobbyTtlSeconds = Math.max(5, Math.min(3600, Math.round(body.emptyLobbyTtlSeconds)));
+    }
+    if (typeof body.emptyGameTtlSeconds === 'number' && Number.isFinite(body.emptyGameTtlSeconds)) {
+      patch.emptyGameTtlSeconds = Math.max(10, Math.min(7200, Math.round(body.emptyGameTtlSeconds)));
+    }
+    if (typeof body.idleRoomTtlSeconds === 'number' && Number.isFinite(body.idleRoomTtlSeconds)) {
+      patch.idleRoomTtlSeconds = Math.max(60, Math.min(86400, Math.round(body.idleRoomTtlSeconds)));
+    }
+    if (body.announcement === null || typeof body.announcement === 'string') {
+      const cleaned = typeof body.announcement === 'string' ? body.announcement.trim().slice(0, 240) : null;
+      patch.announcement = cleaned || null;
+    }
+    const next = await saveServerPolicyOverride(patch);
+    setRuntimePolicyCache(next);
+    const policy = getEffectivePolicy();
+    if ('announcement' in patch) {
+      io.emit('server:announcement', { message: policy.announcement ?? null });
+    }
+    res.json({ ok: true, policy });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/admin/policy/reset', async (req, res) => {
+  try {
+    if (!(await requireAdmin(req, res))) return;
+    await resetServerPolicyOverride();
+    setRuntimePolicyCache({});
+    const policy = getEffectivePolicy();
+    io.emit('server:announcement', { message: null });
+    res.json({ ok: true, policy });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 app.get('/api/leaderboard', async (_req, res) => {
   try {
     const leaderboard = await getLeaderboard(10);
@@ -129,6 +226,8 @@ io.on('connection', (socket) => {
   roomManager.registerSocket(socket, user);
   attachSocketHandlers(io, roomManager, socket);
 });
+
+setRuntimePolicyCache(await loadServerPolicyOverride().catch(() => ({})));
 
 httpServer.listen(config.port, () => {
   console.log(`[UNO Server] listening on port ${config.port}`);

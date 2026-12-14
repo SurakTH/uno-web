@@ -27,6 +27,7 @@ Rooms can be set to **Single Round (`0`)**, **First to 200**, or **First to 500*
 | **Chaos Mode ⚡** | Every 6 turns, triggers 1 of 5 random disruptions: **Color Ban** (🔒 color locked for 4 turns), **2× Draw** (all draws doubled for 4 turns), **Reverse Storm** (instant direction flip), **Gift Card** (each player passes 1 random card), or **All +1** (everyone draws 1). |
 | **Team 2v2** | Requires 4 players (Seats 0 & 2 = Team A, Seats 1 & 3 = Team B). Teammates can peek at each other's hands and share round points. |
 | **Smart Combo** | Play multiple cards sharing the same number (`0–9`) in one turn. The last selected card sets the new active color. |
+| **UNO Flip! 🌓** | 116-card dual-sided deck! Play **Flip 🌓** to switch all hands, draw & discard piles between **Light Side** (Red/Blue/Green/Yellow) and **Dark Side** (Neon Pink/Teal/Orange/Purple with `+5`, `Skip Everyone`, and `Wild +5`). Mutually exclusive with No Mercy. |
 | **Jump-In ⚡** | Out of turn, if you hold an exact color + value match of the top card, jump in immediately and take over turn order. |
 | **Stack `+2` / `+4`** | Pass draw penalties to the next player by stacking matching draw cards. |
 | **Draw Until Playable** | Keep drawing until you pull a playable card. |

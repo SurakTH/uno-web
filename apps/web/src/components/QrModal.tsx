@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, X } from 'lucide-react';
+import { Check, Copy, Share2, X } from 'lucide-react';
 import { useI18n } from '../i18n/index.tsx';
+import { canNativeShare, shareRoomInvite } from '../lib/share.ts';
 
 interface QrModalProps {
   open: boolean;
@@ -12,7 +13,7 @@ interface QrModalProps {
 }
 
 export function QrModal({ open, roomCode, inviteToken, hasPassword, onClose }: QrModalProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [dataUrl, setDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
 
@@ -62,18 +63,38 @@ export function QrModal({ open, roomCode, inviteToken, hasPassword, onClose }: Q
           {roomCode}
         </div>
 
-        <button
-          type="button"
-          onClick={async () => {
-            await navigator.clipboard.writeText(inviteUrl).catch(() => undefined);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1800);
-          }}
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 py-2 text-sm font-bold text-white hover:border-[#ffbe3d]"
-        >
-          {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-          <span>{copied ? t('copied') : t('copyLink')}</span>
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              await navigator.clipboard.writeText(inviteUrl).catch(() => undefined);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1800);
+            }}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 py-2 text-sm font-bold text-white hover:border-[#ffbe3d]"
+          >
+            {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+            <span>{copied ? t('copied') : t('copyLink')}</span>
+          </button>
+
+          {canNativeShare() && (
+            <button
+              type="button"
+              onClick={() =>
+                void shareRoomInvite({
+                  roomName: `UNO #${roomCode}`,
+                  roomCode,
+                  inviteUrl,
+                  lang,
+                })
+              }
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#28d4f0]/60 bg-[#28d4f0]/20 py-2 text-sm font-bold text-[#28d4f0] hover:bg-[#28d4f0]/30"
+            >
+              <Share2 className="h-4 w-4" />
+              <span>{t('shareBtn')}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

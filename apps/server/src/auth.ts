@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
-import type { AuthUser, CardBackSkin } from '@uno/shared';
-import { config, isAdminUsername } from './config.js';
+import { isCardBackUnlocked, isFrameUnlocked } from '@uno/shared';
+import type { AuthUser, AvatarFrameId, CardBackSkin } from '@uno/shared';
+import { config, getEffectivePolicy, isAdminUsername } from './config.js';
 import {
   deleteSession,
   getUserActiveRoom,
@@ -17,7 +18,23 @@ import {
 } from './redis.js';
 
 const DEFAULT_AVATARS = ['🦊', '🐼', '🐯', '🦁', '🐸', '🐙', '🦄', '🐝'];
-const VALID_CARD_BACKS: readonly CardBackSkin[] = ['classic', 'gold', 'cyber', 'sakura', 'galaxy'];
+const VALID_CARD_BACKS: readonly CardBackSkin[] = [
+  'classic',
+  'gold',
+  'cyber',
+  'sakura',
+  'galaxy',
+  'prism',
+  'obsidian',
+];
+const VALID_FRAMES: readonly AvatarFrameId[] = [
+  'none',
+  'emerald',
+  'gold',
+  'neon',
+  'flame',
+  'cosmic',
+];
 const DATA_IMAGE_RE = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/;
 
 function sanitizeCardBack(val: unknown): CardBackSkin {
@@ -25,6 +42,13 @@ function sanitizeCardBack(val: unknown): CardBackSkin {
     return val as CardBackSkin;
   }
   return 'classic';
+}
+
+function sanitizeAvatarFrame(val: unknown): AvatarFrameId {
+  if (typeof val === 'string' && (VALID_FRAMES as readonly string[]).includes(val)) {
+    return val as AvatarFrameId;
+  }
+  return 'none';
 }
 
 function hashPassword(password: string): string {
@@ -56,7 +80,7 @@ function sanitizeAvatar(
       if (!opts.allowCustomImage) {
         throw new Error('ACCOUNT_REQUIRED_FOR_AVATAR');
       }
-      if (!config.allowAvatarUpload) {
+      if (!getEffectivePolicy().allowAvatarUpload) {
         throw new Error('AVATAR_UPLOAD_DISABLED');
       }
       if (!DATA_IMAGE_RE.test(trimmed) || trimmed.length > 140_000) {
@@ -111,7 +135,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
 
   router.post('/guest', async (req: Request, res: Response) => {
     try {
-      if (!config.allowGuestPlay) {
+      if (!getEffectivePolicy().allowGuestPlay) {
         res.status(403).json({ error: 'GUEST_DISABLED' });
         return;
       }
@@ -185,6 +209,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         username: rawUsername,
         displayName,
         avatar,
+        avatarFrame: 'none',
         cardBack,
         isGuest: false,
         isAdmin: isAdminUsername(rawUsername),
@@ -223,6 +248,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         username: account.username,
         displayName: account.displayName,
         avatar: account.avatar,
+        avatarFrame: account.avatarFrame ?? 'none',
         cardBack: account.cardBack ?? 'classic',
         isGuest: false,
         isAdmin: isAdminUsername(account.username),
@@ -289,6 +315,30 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         return;
       }
 
+      let nextCardBack = user.cardBack ?? 'classic';
+      let nextFrame = user.avatarFrame ?? 'none';
+
+      if (!user.isGuest) {
+        const stats = await loadUserStats(user.id);
+        const level = stats.level ?? 1;
+        if (req.body?.cardBack !== undefined) {
+          const cand = sanitizeCardBack(req.body.cardBack);
+          if (!isCardBackUnlocked(cand, level)) {
+            res.status(403).json({ error: 'COSMETIC_LOCKED' });
+            return;
+          }
+          nextCardBack = cand;
+        }
+        if (req.body?.avatarFrame !== undefined) {
+          const candFrame = sanitizeAvatarFrame(req.body.avatarFrame);
+          if (!isFrameUnlocked(candFrame, level)) {
+            res.status(403).json({ error: 'COSMETIC_LOCKED' });
+            return;
+          }
+          nextFrame = candFrame;
+        }
+      }
+
       const updated: AuthUser = {
         ...user,
         displayName: sanitizeDisplayName(req.body?.displayName, user.displayName),
@@ -299,7 +349,8 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
                 currentAvatar: user.avatar,
               })
             : user.avatar,
-        cardBack: req.body?.cardBack ? sanitizeCardBack(req.body.cardBack) : (user.cardBack ?? 'classic'),
+        avatarFrame: nextFrame,
+        cardBack: nextCardBack,
       };
 
       const ttl = updated.isGuest ? config.guestSessionTtlSeconds : config.accountSessionTtlSeconds;
@@ -310,6 +361,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         if (account) {
           account.displayName = updated.displayName;
           account.avatar = updated.avatar;
+          account.avatarFrame = updated.avatarFrame;
           account.cardBack = updated.cardBack;
           await saveAccount(account);
         }

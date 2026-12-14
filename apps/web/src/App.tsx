@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { Megaphone, RefreshCw, X } from 'lucide-react';
 import { I18nProvider, useI18n } from './i18n/index.tsx';
 import { PreferencesProvider } from './lib/preferences.tsx';
+import { configApi } from './lib/api.ts';
 import { useAuth } from './hooks/useAuth.ts';
 import { useRoom } from './hooks/useRoom.ts';
 import { soundEngine } from './lib/sound.ts';
+import { AdminModal } from './components/AdminModal.tsx';
 import { HeaderBar } from './components/HeaderBar.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { HomeView, type HomeTab } from './components/HomeView.tsx';
@@ -33,6 +36,7 @@ function UnoAppInner() {
     taunts,
     soundboard,
     nudge,
+    announcement: socketAnnouncement,
     closedReason,
     setClosedReason,
     takenOver,
@@ -80,10 +84,42 @@ function UnoAppInner() {
   } = useRoom(token);
 
   const [authOpen, setAuthOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [homeTab, setHomeTab] = useState<HomeTab>('play');
   const [resumingRoom, setResumingRoom] = useState(false);
   const [pendingInviteJoinCode, setPendingInviteJoinCode] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [dismissedAnnouncement, setDismissedAnnouncement] = useState<string | null>(null);
+  const initialVersionRef = useRef<string | null>(null);
+
+  const activeAnnouncement = socketAnnouncement !== undefined ? socketAnnouncement : serverConfig.announcement;
+  const showAnnouncement =
+    Boolean(activeAnnouncement) && activeAnnouncement !== dismissedAnnouncement;
+
+  // Poll /api/version to prompt refresh when a new Docker build is deployed
+  useEffect(() => {
+    const checkVersion = async () => {
+      try {
+        const res = await configApi.version();
+        if (!initialVersionRef.current) {
+          initialVersionRef.current = res.version;
+        } else if (res.version !== initialVersionRef.current) {
+          setUpdateAvailable(true);
+        }
+      } catch {
+        // Ignore transient offline error
+      }
+    };
+    void checkVersion();
+    const id = setInterval(() => void checkVersion(), 60_000);
+    const onFocus = () => void checkVersion();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
 
   const explicitlyLeftRef = useRef(false);
   const attemptedResumeCodeRef = useRef<string | null>(null);
@@ -172,6 +208,37 @@ function UnoAppInner() {
 
   return (
     <div className="min-h-dvh">
+      {updateAvailable && (
+        <div className="sticky top-0 z-50 flex items-center justify-between gap-2 bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 py-2 text-xs font-black text-[#0b0d12] shadow-lg">
+          <span>{t('newVersionBanner')}</span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="flex items-center gap-1 rounded-lg bg-[#0b0d12] px-3 py-1 text-white"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>{t('refreshNowBtn')}</span>
+          </button>
+        </div>
+      )}
+
+      {showAnnouncement && activeAnnouncement && (
+        <div className="relative z-40 flex items-center justify-between gap-2 border-b border-[#28d4f0]/40 bg-[#0c1a2c]/95 px-4 py-2 text-xs font-bold text-[#93e9fb]">
+          <div className="flex min-w-0 items-center gap-2">
+            <Megaphone className="h-3.5 w-3.5 shrink-0 text-[#28d4f0]" />
+            <span className="truncate">{activeAnnouncement}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissedAnnouncement(activeAnnouncement)}
+            className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+            aria-label="Close"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {!inActiveGame && (
         <HeaderBar
           user={user}
@@ -180,6 +247,7 @@ function UnoAppInner() {
           onGoHome={() => {
             if (!room) setHomeTab('play');
           }}
+          onOpenAdmin={user?.isAdmin ? () => setAdminOpen(true) : undefined}
           onOpenAuth={() => {
             if (!room) {
               setHomeTab('account');
@@ -328,6 +396,12 @@ function UnoAppInner() {
           setTakenOver(false);
           window.location.href = '/';
         }}
+      />
+
+      <AdminModal
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        onPolicyChanged={() => void refreshMe()}
       />
     </div>
   );

@@ -1,9 +1,11 @@
 import type {
   AuthUser,
+  AvatarFrameId,
   CardBackSkin,
   LeaderboardEntry,
   MatchHistoryEntry,
   PublicRoomSummary,
+  RoomStatus,
   ServerPublicConfig,
 } from '@uno/shared';
 
@@ -68,7 +70,12 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  updateProfile: (payload: { displayName?: string; avatar?: string; cardBack?: CardBackSkin }) =>
+  updateProfile: (payload: {
+    displayName?: string;
+    avatar?: string;
+    avatarFrame?: AvatarFrameId;
+    cardBack?: CardBackSkin;
+  }) =>
     request<{ user: AuthUser }>('/api/auth/profile', {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -79,6 +86,55 @@ export const authApi = {
 
 export const configApi = {
   get: () => request<ServerPublicConfig>('/api/config'),
+  version: () => request<{ version: string }>('/api/version'),
+};
+
+export interface AdminRoomSummary {
+  code: string;
+  name: string;
+  isPublic: boolean;
+  status: RoomStatus;
+  hasPassword: boolean;
+  hostName: string;
+  playerCount: number;
+  onlineCount: number;
+  spectatorCount: number;
+  updatedAt: number;
+}
+
+export interface AdminPolicy {
+  allowAvatarUpload: boolean;
+  allowGuestPlay: boolean;
+  maxPublicRooms: number;
+  emptyLobbyTtlSeconds: number;
+  emptyGameTtlSeconds: number;
+  idleRoomTtlSeconds: number;
+  announcement: string | null;
+}
+
+export interface AdminOverviewResponse {
+  uptimeSec: number;
+  onlineSockets: number;
+  totalRooms: number;
+  publicRooms: number;
+  privateRooms: number;
+  redisOk: boolean;
+  version: string;
+  policy: AdminPolicy;
+  rooms: AdminRoomSummary[];
+}
+
+export const adminApi = {
+  overview: () => request<AdminOverviewResponse>('/api/admin/overview'),
+  updatePolicy: (patch: Partial<AdminPolicy>) =>
+    request<{ ok: boolean; policy: AdminPolicy }>('/api/admin/policy', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  resetPolicy: () =>
+    request<{ ok: boolean; policy: AdminPolicy }>('/api/admin/policy/reset', {
+      method: 'POST',
+    }),
 };
 
 export const roomsApi = {

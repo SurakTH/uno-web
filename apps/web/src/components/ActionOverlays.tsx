@@ -45,15 +45,59 @@ const WILD_COLORS: Array<{
   },
 ];
 
+const DARK_WILD_COLORS: Array<{
+  color: CardColor;
+  bg: string;
+  corner: string;
+  shape: string;
+  code: string;
+  labelKey: string;
+}> = [
+  {
+    color: 'red',
+    bg: 'bg-gradient-to-br from-[#db2777] to-[#831843]',
+    corner: 'rounded-tl-full',
+    shape: '♥',
+    code: 'P',
+    labelKey: 'colorPink',
+  },
+  {
+    color: 'blue',
+    bg: 'bg-gradient-to-bl from-[#14b8a6] to-[#115e59]',
+    corner: 'rounded-tr-full',
+    shape: '◈',
+    code: 'T',
+    labelKey: 'colorTeal',
+  },
+  {
+    color: 'yellow',
+    bg: 'bg-gradient-to-tr from-[#f97316] to-[#9a3412]',
+    corner: 'rounded-bl-full',
+    shape: '☀',
+    code: 'O',
+    labelKey: 'colorOrange',
+  },
+  {
+    color: 'green',
+    bg: 'bg-gradient-to-tl from-[#9333ea] to-[#4c1d95]',
+    corner: 'rounded-br-full',
+    shape: '⬡',
+    code: 'U',
+    labelKey: 'colorPurple',
+  },
+];
+
 interface WildColorModalProps {
   open: boolean;
+  darkSide?: boolean;
   onSelect: (color: CardColor) => void;
 }
 
-export function WildColorModal({ open, onSelect }: WildColorModalProps) {
+export function WildColorModal({ open, darkSide = false, onSelect }: WildColorModalProps) {
   const { t } = useI18n();
   const { colorblindMode } = usePreferences();
   if (!open) return null;
+  const wheel = darkSide ? DARK_WILD_COLORS : WILD_COLORS;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
@@ -64,7 +108,7 @@ export function WildColorModal({ open, onSelect }: WildColorModalProps) {
 
         {/* Circular 4-Quadrant Glowing UNO Color Wheel */}
         <div className="relative grid h-56 w-56 grid-cols-2 grid-rows-2 gap-2.5 rounded-full border-4 border-white/85 bg-[#0b0d12] p-2.5 shadow-[0_0_45px_rgba(255,190,61,0.35)]">
-          {WILD_COLORS.map((item) => (
+          {wheel.map((item) => (
             <button
               key={item.color}
               type="button"

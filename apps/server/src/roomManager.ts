@@ -34,12 +34,13 @@ import type {
   PlayerSeat,
   PublicRoomSummary,
   RoomState,
+  RoundXpSummary,
   ServerToClientEvents,
   SoundboardBurst,
   SoundboardKey,
   TauntBurst,
 } from '@uno/shared';
-import { config } from './config.js';
+import { config, getEffectivePolicy } from './config.js';
 import {
   addPublicRoom,
   appendMatchHistory,
@@ -52,6 +53,7 @@ import {
   removePublicRoom,
   saveRoom,
   setUserActiveRoom,
+  updateUserProgressionAfterRound,
 } from './redis.js';
 
 type IOServer = Server<ClientToServerEvents, ServerToClientEvents>;
@@ -319,16 +321,18 @@ export class RoomManager {
       const liveSpecs = room.spectators.length;
       const emptyAgeMs = room.emptySince ? now - room.emptySince : 0;
 
-      const idleExpired = now - (room.updatedAt || room.createdAt || now) >= config.idleRoomTtlSeconds * 1000;
+      const policy = getEffectivePolicy();
+      const idleExpired =
+        now - (room.updatedAt || room.createdAt || now) >= policy.idleRoomTtlSeconds * 1000;
       const lobbyEmptyExpired =
         room.status === 'lobby' &&
         onlineHumans === 0 &&
-        (forceEmpty || emptyAgeMs >= config.emptyLobbyTtlSeconds * 1000);
+        (forceEmpty || emptyAgeMs >= policy.emptyLobbyTtlSeconds * 1000);
       const gameEmptyExpired =
         room.status !== 'lobby' &&
         onlineHumans === 0 &&
         liveSpecs === 0 &&
-        (forceEmpty || emptyAgeMs >= config.emptyGameTtlSeconds * 1000);
+        (forceEmpty || emptyAgeMs >= policy.emptyGameTtlSeconds * 1000);
 
       if (idleExpired || lobbyEmptyExpired || gameEmptyExpired) {
         await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
@@ -354,6 +358,53 @@ export class RoomManager {
 
   async adminSweepEmptyRooms(): Promise<number> {
     return this.sweepRooms(true);
+  }
+
+  async getAdminOverview() {
+    const [pubCodes, allCodes] = await Promise.all([listPublicRoomCodes(), listAllRoomCodes()]);
+    const uniqueCodes = new Set<string>([...this.rooms.keys(), ...pubCodes, ...allCodes]);
+    const rooms: Array<{
+      code: string;
+      name: string;
+      isPublic: boolean;
+      status: RoomState['status'];
+      hasPassword: boolean;
+      hostName: string;
+      playerCount: number;
+      onlineCount: number;
+      spectatorCount: number;
+      updatedAt: number;
+    }> = [];
+
+    for (const code of uniqueCodes) {
+      const room = await this.getOrLoadRoom(code);
+      if (!room) continue;
+      this.reconcileRoomPresence(room, room.updatedAt || room.createdAt || Date.now());
+      const host = room.players.find((p) => p.isHost) ?? room.players[0];
+      rooms.push({
+        code: room.code,
+        name: room.name || `UNO #${room.code}`,
+        isPublic: Boolean(room.isPublic),
+        status: room.status,
+        hasPassword: Boolean(room.passwordHash),
+        hostName: host?.displayName ?? '-',
+        playerCount: room.players.length,
+        onlineCount: this.getLiveOnlineHumanCount(room),
+        spectatorCount: room.spectators.length,
+        updatedAt: room.updatedAt || room.createdAt,
+      });
+    }
+
+    rooms.sort((a, b) => b.updatedAt - a.updatedAt);
+
+    return {
+      uptimeSec: Math.round(process.uptime()),
+      onlineSockets: this.activeSockets.size,
+      totalRooms: rooms.length,
+      publicRooms: rooms.filter((r) => r.isPublic).length,
+      privateRooms: rooms.filter((r) => !r.isPublic).length,
+      rooms,
+    };
   }
 
   registerSocket(socket: IOSocket, user: AuthUser): void {
@@ -440,8 +491,12 @@ export class RoomManager {
       }
     }
 
-    // Persist stats & achievements for registered human accounts
+    // Persist stats, achievements, XP & daily quests for registered human accounts
     const unlockedByUser: Record<string, AchievementId[]> = {};
+    const xpByUser: Record<string, RoundXpSummary> = {};
+    const isSpecialMode = Boolean(
+      room.rules.flipMode || room.rules.noMercyMode || room.rules.chaosMode,
+    );
     await Promise.all(
       room.players
         .filter((p) => !p.isBot && !p.id.startsWith('guest_'))
@@ -466,6 +521,16 @@ export class RoomManager {
           if (res && res.newlyUnlocked.length > 0) {
             unlockedByUser[p.id] = res.newlyUnlocked;
           }
+          const xpSummary = await updateUserProgressionAfterRound(p.id, {
+            won: didWin,
+            streak: res?.stats.currentStreak ?? 0,
+            isSpecialMode,
+            actionsPlayed: rs?.actionsPlayed ?? 0,
+            unoCalls: rs?.unoCalls ?? 0,
+          }).catch(() => null);
+          if (xpSummary) {
+            xpByUser[p.id] = xpSummary;
+          }
           const historyEntry: MatchHistoryEntry = {
             id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             timestamp: Date.now(),
@@ -481,6 +546,7 @@ export class RoomManager {
         }),
     );
     room.roundUnlockedByUser = unlockedByUser;
+    room.roundXpByUser = xpByUser;
   }
 
   private async persistAndBroadcast(room: RoomState, sfx?: string): Promise<void> {
@@ -551,10 +617,14 @@ export class RoomManager {
       this.turnTimers.set(room.code, timer);
     }
 
-    // Bot turn scheduler
+    // Bot turn scheduler (add 2.2s pause if a Chaos Event just popped so humans can read it)
     if (currentPlayer && (currentPlayer.isBot || currentPlayer.botControlled)) {
       const isAutoPlayHuman = !currentPlayer.isBot && currentPlayer.botControlled;
-      const delay = this.getBotDelayMs(room.rules, isAutoPlayHuman);
+      const chaosAgo = room.game.lastDisruptionEvent
+        ? Date.now() - room.game.lastDisruptionEvent.timestamp
+        : 99_999;
+      const chaosPause = chaosAgo < 3200 ? 2200 : 0;
+      const delay = this.getBotDelayMs(room.rules, isAutoPlayHuman) + chaosPause;
       const botTimer = setTimeout(() => {
         void this.executeBotTurn(room.code, expectedSeq);
       }, delay);
@@ -766,7 +836,7 @@ export class RoomManager {
 
     if (isPublic) {
       const publicRooms = await this.listPublicRooms();
-      if (publicRooms.length >= config.maxPublicRooms) {
+      if (publicRooms.length >= getEffectivePolicy().maxPublicRooms) {
         throw new Error('MAX_PUBLIC_ROOMS_REACHED');
       }
     }
@@ -790,7 +860,9 @@ export class RoomManager {
       id: user.id,
       displayName: user.displayName,
       avatar: user.avatar,
+      avatarFrame: user.avatarFrame ?? 'none',
       cardBack: user.cardBack ?? 'classic',
+      level: user.stats?.level,
       isBot: false,
       isHost: true,
       ready: true,
@@ -885,7 +957,7 @@ export class RoomManager {
     if (room.status !== 'lobby') throw new Error('Can only change visibility in lobby');
     if (isPublic && !room.isPublic) {
       const publicRooms = await this.listPublicRooms();
-      if (publicRooms.length >= config.maxPublicRooms) {
+      if (publicRooms.length >= getEffectivePolicy().maxPublicRooms) {
         throw new Error('MAX_PUBLIC_ROOMS_REACHED');
       }
     }
@@ -1020,6 +1092,7 @@ export class RoomManager {
       existingSeat.botControlled = false;
       existingSeat.displayName = user.displayName;
       existingSeat.avatar = user.avatar;
+      existingSeat.avatarFrame = user.avatarFrame ?? existingSeat.avatarFrame ?? 'none';
       existingSeat.cardBack = user.cardBack ?? existingSeat.cardBack ?? 'classic';
       await socket.join(code);
       this.socketToRoom.set(socket.id, code);
@@ -1064,7 +1137,9 @@ export class RoomManager {
         id: user.id,
         displayName: user.displayName,
         avatar: user.avatar,
+        avatarFrame: user.avatarFrame ?? 'none',
         cardBack: user.cardBack ?? 'classic',
+        level: user.stats?.level,
         isBot: false,
         isHost: false,
         ready: false,
@@ -1266,6 +1341,7 @@ export class RoomManager {
     if (seat) {
       seat.displayName = user.displayName;
       seat.avatar = user.avatar;
+      seat.avatarFrame = user.avatarFrame ?? 'none';
       seat.cardBack = user.cardBack ?? 'classic';
       changed = true;
     }

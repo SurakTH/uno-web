@@ -10,6 +10,7 @@ interface PlayerHandProps {
   me: SanitizedPlayerSeat | undefined;
   hand: Card[];
   rules: HouseRules;
+  darkSide?: boolean;
   bannedColor?: CardColor;
   playableCardIds: string[];
   jumpInCardIds: string[];
@@ -65,6 +66,7 @@ export function PlayerHand({
   me,
   hand,
   rules,
+  darkSide = false,
   bannedColor,
   playableCardIds,
   jumpInCardIds,
@@ -310,6 +312,7 @@ export function PlayerHand({
             ))}
             <AvatarPortrait
               avatar={me.avatar}
+              frame={me.avatarFrame}
               size="xs"
               className={isMyTurn ? 'ring-2 ring-[#ffe55c]' : ''}
             />
@@ -428,6 +431,7 @@ export function PlayerHand({
             <div className="flex items-end gap-1.5">
               <AvatarPortrait
                 avatar={me.avatar}
+                frame={me.avatarFrame}
                 size="md"
                 className={isMyTurn ? 'ring-2 ring-[#ffe55c] ring-offset-2 ring-offset-black/40' : ''}
               />
@@ -509,6 +513,7 @@ export function PlayerHand({
                   <UnoCard
                     card={card}
                     size="hand"
+                    darkSide={darkSide}
                     locked={Boolean(bannedColor && card.color === bannedColor)}
                     playable={playable}
                     disabled={!canTap}

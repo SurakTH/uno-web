@@ -15,6 +15,7 @@ import {
   MessageSquare,
   Play,
   QrCode,
+  Share2,
   Shuffle,
   Sliders,
   Sparkles,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { BotDifficulty, HouseRules, NudgeBurst, SanitizedRoomState } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { canNativeShare, shareRoomInvite } from '../lib/share.ts';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { ChatAndEmotes } from './ChatAndEmotes.tsx';
@@ -68,7 +70,7 @@ export function LobbyView({
   nudge,
   onNudgePlayer,
 }: LobbyViewProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [copiedMode, setCopiedMode] = useState<'code' | 'link' | null>(null);
   const [botDiff, setBotDiff] = useState<BotDifficulty>('medium');
   const [qrOpen, setQrOpen] = useState(false);
@@ -132,6 +134,7 @@ export function LobbyView({
     key: keyof Pick<
       HouseRules,
       | 'noMercyMode'
+      | 'flipMode'
       | 'chaosMode'
       | 'multiPlayNumbers'
       | 'jumpIn'
@@ -143,13 +146,22 @@ export function LobbyView({
     >,
   ) => {
     if (!isHost) return;
+    if (key === 'flipMode' && !room.rules.flipMode) {
+      void onUpdateRules({ flipMode: true, noMercyMode: false });
+      return;
+    }
+    if (key === 'noMercyMode' && !room.rules.noMercyMode) {
+      void onUpdateRules({ noMercyMode: true, flipMode: false });
+      return;
+    }
     void onUpdateRules({ [key]: !room.rules[key] });
   };
 
-  const applyPreset = (preset: 'classic' | 'nomercy' | 'chaos' | 'blitz') => {
+  const applyPreset = (preset: 'classic' | 'flip' | 'nomercy' | 'chaos' | 'blitz') => {
     if (!isHost) return;
     if (preset === 'classic') {
       void onUpdateRules({
+        flipMode: false,
         noMercyMode: false,
         stackDraw2: true,
         stackDraw4: false,
@@ -163,8 +175,25 @@ export function LobbyView({
         botDelaySeconds: 3,
         turnTimerSeconds: 30,
       });
+    } else if (preset === 'flip') {
+      void onUpdateRules({
+        flipMode: true,
+        noMercyMode: false,
+        stackDraw2: true,
+        stackDraw4: true,
+        drawUntilPlayable: false,
+        sevenZeroSwap: false,
+        multiPlayNumbers: false,
+        jumpIn: false,
+        chaosMode: false,
+        startingHandSize: 7,
+        botSpeed: 'normal',
+        botDelaySeconds: 3,
+        turnTimerSeconds: 30,
+      });
     } else if (preset === 'nomercy') {
       void onUpdateRules({
+        flipMode: false,
         noMercyMode: true,
         stackDraw2: true,
         stackDraw4: true,
@@ -180,6 +209,7 @@ export function LobbyView({
       });
     } else if (preset === 'chaos') {
       void onUpdateRules({
+        flipMode: false,
         noMercyMode: false,
         stackDraw2: true,
         stackDraw4: true,
@@ -195,6 +225,7 @@ export function LobbyView({
       });
     } else {
       void onUpdateRules({
+        flipMode: false,
         noMercyMode: false,
         stackDraw2: true,
         stackDraw4: true,
@@ -274,6 +305,7 @@ export function LobbyView({
   };
 
   const ruleToggleItems = [
+    ['flipMode', 'ruleFlipMode', 'ruleFlipModeDesc'],
     ['noMercyMode', 'ruleNoMercy', 'ruleNoMercyDesc'],
     ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
     ['multiPlayNumbers', 'ruleMultiPlay', 'ruleMultiPlayDesc'],
@@ -290,6 +322,7 @@ export function LobbyView({
 
   const activeBadges: string[] = [];
   if (room.rules.gameMode === 'team2v2') activeBadges.push('2v2');
+  if (room.rules.flipMode) activeBadges.push('Flip 🌓');
   if (room.rules.noMercyMode) activeBadges.push('No Mercy');
   if (room.rules.chaosMode) activeBadges.push('Chaos');
   if (room.rules.multiPlayNumbers) activeBadges.push('Combo');
@@ -392,6 +425,23 @@ export function LobbyView({
                 <QrCode className="h-3 w-3 text-[#28d4f0]" />
                 <span>{t('qrBtn')}</span>
               </button>
+              {canNativeShare() && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void shareRoomInvite({
+                      roomName: room.name,
+                      roomCode: room.code,
+                      inviteUrl,
+                      lang,
+                    })
+                  }
+                  className="flex items-center gap-1 rounded-xl border border-[#28d4f0]/40 bg-[#28d4f0]/15 px-2.5 py-1 text-xs font-bold text-[#28d4f0] whitespace-nowrap hover:bg-[#28d4f0]/25"
+                >
+                  <Share2 className="h-3 w-3" />
+                  <span>{t('shareBtn')}</span>
+                </button>
+              )}
               {isHost && (
                 <>
                   <button
@@ -502,7 +552,7 @@ export function LobbyView({
                       className="flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/5 px-3 py-2.5"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <AvatarPortrait avatar={player.avatar} size="sm" />
+                        <AvatarPortrait avatar={player.avatar} frame={player.avatarFrame} size="sm" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1">
                             <span className="truncate text-sm font-bold text-white">
@@ -723,13 +773,20 @@ export function LobbyView({
                 {isHost && (
                   <div className="rounded-2xl border border-white/15 bg-black/35 p-3">
                     <div className="mb-2 text-xs font-bold text-slate-300">{t('presetsLabel')}</div>
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
                       <button
                         type="button"
                         onClick={() => applyPreset('classic')}
                         className="rounded-xl bg-white/10 py-1.5 text-xs font-bold text-white whitespace-nowrap hover:bg-[#ffbe3d] hover:text-[#0b0d12]"
                       >
                         {t('presetClassic')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyPreset('flip')}
+                        className="rounded-xl bg-pink-500/25 py-1.5 text-xs font-bold text-pink-200 whitespace-nowrap hover:bg-pink-500 hover:text-white"
+                      >
+                        {t('presetFlip')}
                       </button>
                       <button
                         type="button"

@@ -6,12 +6,16 @@ import {
   chooseSwapTarget,
   chooseWildColor,
   clampRules,
+  computeLevelInfo,
   createUnoDeck,
   DEFAULT_HOUSE_RULES,
   drawCard,
   drawCardsFromPiles,
+  getDailyQuestDefs,
   getJumpInCardIds,
   getPlayableCardIds,
+  isCardBackUnlocked,
+  isFrameUnlocked,
   jumpInCard,
   passTurn,
   playCard,
@@ -549,5 +553,73 @@ describe('UNO engine rules', () => {
       count: 4,
     });
     expect(view.game?.matchHighlights?.totalTurns).toBe(rWin.game.turnSeq);
+  });
+
+  it('supports UNO Flip! dual-sided deck, flip card, skip_all, draw5, and wild5', () => {
+    const flipRules = clampRules({ flipMode: true, noMercyMode: true, stackDraw2: true });
+    expect(flipRules.flipMode).toBe(true);
+    expect(flipRules.noMercyMode).toBe(false);
+
+    const flipDeck = createUnoDeck(false, true, () => 0.42);
+    expect(flipDeck).toHaveLength(116);
+    expect(flipDeck.every((c) => Boolean(c.alt))).toBe(true);
+
+    const players = makePlayers(3);
+    const base = startNewGame(players, flipRules, () => 0.42);
+    expect(base.game.flipSide).toBe('light');
+
+    // Play Flip card -> flips deck/hands to Dark Side
+    base.players[0].hand = [
+      { id: 'f1', color: 'red', value: 'flip', alt: { color: 'blue', value: 'draw5' } },
+      { id: 'r1', color: 'red', value: '1', alt: { color: 'green', value: 'skip_all' } },
+    ];
+    base.players[1].hand = [
+      { id: 'b2', color: 'blue', value: '2', alt: { color: 'yellow', value: '9' } },
+    ];
+    base.game.discardPile = [{ id: 'top', color: 'red', value: '5', alt: { color: 'green', value: '3' } }];
+    base.game.activeColor = 'red';
+
+    const flipped = playCard(base.players, base.game, flipRules, 'p1', 'f1');
+    expect(flipped.game.flipSide).toBe('dark');
+    expect(flipped.game.flipSeq).toBe(1);
+    expect(flipped.players[0].hand[0].value).toBe('skip_all');
+    expect(flipped.players[0].hand[0].color).toBe('green');
+    expect(flipped.game.currentPlayerIndex).toBe(1);
+
+    // Skip Everyone keeps turn on caster
+    flipped.players[1].hand = [
+      { id: 'sa', color: 'yellow', value: 'skip_all', alt: { color: 'red', value: '1' } },
+      { id: 'y3', color: 'yellow', value: '3', alt: { color: 'red', value: '3' } },
+    ];
+    flipped.game.activeColor = 'yellow';
+    const saRes = playCard(flipped.players, flipped.game, flipRules, 'p2', 'sa');
+    expect(saRes.game.currentPlayerIndex).toBe(1);
+
+    // Draw +5 stacks pendingDraw = 5
+    saRes.players[1].hand = [
+      { id: 'd5', color: 'yellow', value: 'draw5', alt: { color: 'red', value: 'draw2' } },
+      { id: 'y4', color: 'yellow', value: '4', alt: { color: 'red', value: '4' } },
+    ];
+    const d5Res = playCard(saRes.players, saRes.game, flipRules, 'p2', 'd5');
+    expect(d5Res.game.pendingDraw).toBe(5);
+    expect(d5Res.game.pendingDrawType).toBe('draw5');
+  });
+
+  it('computes XP level curve, unlocks, and deterministic daily quests', () => {
+    const lv1 = computeLevelInfo(0);
+    expect(lv1.level).toBe(1);
+    expect(isFrameUnlocked('emerald', 1)).toBe(false);
+    expect(isFrameUnlocked('emerald', 2)).toBe(true);
+    expect(isCardBackUnlocked('prism', 2)).toBe(false);
+    expect(isCardBackUnlocked('prism', 3)).toBe(true);
+
+    const lv4 = computeLevelInfo(450);
+    expect(lv4.level).toBe(4);
+    expect(isFrameUnlocked('gold', lv4.level)).toBe(true);
+
+    const q1 = getDailyQuestDefs('2026-12-14');
+    const q2 = getDailyQuestDefs('2026-12-14');
+    expect(q1).toHaveLength(3);
+    expect(q1.map((q) => q.id)).toEqual(q2.map((q) => q.id));
   });
 });

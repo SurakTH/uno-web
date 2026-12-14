@@ -2,26 +2,36 @@ export type CardColor = 'red' | 'blue' | 'green' | 'yellow';
 export type WildColor = CardColor | 'wild';
 
 export type NumberValue = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
-export type ActionValue = 'skip' | 'reverse' | 'draw2' | 'discard_all';
-export type WildValue = 'wild' | 'wild4' | 'wild6' | 'wild10';
+export type ActionValue = 'skip' | 'reverse' | 'draw2' | 'discard_all' | 'flip' | 'draw5' | 'skip_all';
+export type WildValue = 'wild' | 'wild4' | 'wild5' | 'wild6' | 'wild10';
 export type CardValue = NumberValue | ActionValue | WildValue;
+
+export type FlipSide = 'light' | 'dark';
+
+export interface CardFace {
+  color: WildColor;
+  value: CardValue;
+}
 
 export interface Card {
   id: string;
   color: WildColor;
   value: CardValue;
+  alt?: CardFace;
 }
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 export type BotSpeed = 'slow' | 'normal' | 'fast';
 export type GameMode = 'ffa' | 'team2v2';
 export type TargetScore = number;
-export type CardBackSkin = 'classic' | 'gold' | 'cyber' | 'sakura' | 'galaxy';
+export type CardBackSkin = 'classic' | 'gold' | 'cyber' | 'sakura' | 'galaxy' | 'prism' | 'obsidian';
+export type AvatarFrameId = 'none' | 'emerald' | 'gold' | 'neon' | 'flame' | 'cosmic';
 
 export interface ServerPublicConfig {
   allowAvatarUpload: boolean;
   allowGuestPlay: boolean;
   maxPublicRooms: number;
+  announcement?: string | null;
 }
 
 export type DisruptionType =
@@ -37,6 +47,14 @@ export interface ActiveDisruption {
   turnsRemaining: number;
 }
 
+export interface DisruptionEvent {
+  id: string;
+  type: DisruptionType;
+  bannedColor?: CardColor;
+  turnsRemaining?: number;
+  timestamp: number;
+}
+
 export type AchievementId =
   | 'first_win'
   | 'streak_3'
@@ -47,6 +65,29 @@ export type AchievementId =
   | 'eagle_eye'
   | 'veteran_10';
 
+export type DailyQuestId =
+  | 'play_2'
+  | 'win_1'
+  | 'play_actions_5'
+  | 'play_special_mode'
+  | 'call_uno_1';
+
+export interface DailyQuestProgress {
+  id: DailyQuestId;
+  progress: number;
+  target: number;
+  xpReward: number;
+  completed: boolean;
+}
+
+export interface RoundXpSummary {
+  xpGained: number;
+  oldLevel: number;
+  newLevel: number;
+  leveledUp: boolean;
+  completedQuestIds: DailyQuestId[];
+}
+
 export interface UserStats {
   gamesPlayed: number;
   gamesWon: number;
@@ -54,6 +95,9 @@ export interface UserStats {
   bestStreak: number;
   highestRoundScore: number;
   achievements?: AchievementId[];
+  xp?: number;
+  level?: number;
+  dailyQuests?: DailyQuestProgress[];
 }
 
 export interface PlayerRoundStats {
@@ -63,6 +107,8 @@ export interface PlayerRoundStats {
   maxHandSize: number;
   challengeWins: number;
   jumpIns: number;
+  actionsPlayed?: number;
+  unoCalls?: number;
 }
 
 export type MatchAwardId =
@@ -128,6 +174,7 @@ export interface HouseRules {
   targetScore: TargetScore;
   chaosMode: boolean;
   noMercyMode: boolean;
+  flipMode?: boolean;
   startingHandSize: number;
 }
 
@@ -144,7 +191,9 @@ export interface PlayerSeat {
   id: string;
   displayName: string;
   avatar: string;
+  avatarFrame?: AvatarFrameId;
   cardBack?: CardBackSkin;
+  level?: number;
   isBot: boolean;
   botDifficulty?: BotDifficulty;
   isHost: boolean;
@@ -191,7 +240,9 @@ export interface GameState {
   direction: 1 | -1;
   currentPlayerIndex: number;
   pendingDraw: number;
-  pendingDrawType: 'draw2' | 'wild4' | 'wild6' | 'wild10' | null;
+  pendingDrawType: 'draw2' | 'wild4' | 'draw5' | 'wild5' | 'wild6' | 'wild10' | null;
+  flipSide?: FlipSide;
+  flipSeq?: number;
   hasDrawnThisTurn: boolean;
   lastDrawnCardId: string | null;
   pendingWildCardId: string | null;
@@ -205,6 +256,7 @@ export interface GameState {
   lastRoundPoints?: number;
   activeDisruption?: ActiveDisruption | null;
   turnsUntilDisruption?: number;
+  lastDisruptionEvent?: DisruptionEvent | null;
   turnSeq: number;
   turnDeadlineMs: number | null;
   paused?: boolean;
@@ -235,6 +287,7 @@ export interface RoomState {
   matchWinnerId?: string | null;
   matchWinnerTeam?: 'A' | 'B' | null;
   roundUnlockedByUser?: Record<string, AchievementId[]>;
+  roundXpByUser?: Record<string, RoundXpSummary>;
   kickedIds?: string[];
   chat: ChatMessage[];
   eventLog: GameLogEntry[];
@@ -263,7 +316,9 @@ export interface SanitizedPlayerSeat {
   id: string;
   displayName: string;
   avatar: string;
+  avatarFrame?: AvatarFrameId;
   cardBack: CardBackSkin;
+  level?: number;
   isBot: boolean;
   botDifficulty?: BotDifficulty;
   isHost: boolean;
@@ -287,7 +342,9 @@ export interface SanitizedGameState {
   direction: 1 | -1;
   currentPlayerIndex: number;
   pendingDraw: number;
-  pendingDrawType: 'draw2' | 'wild4' | 'wild6' | 'wild10' | null;
+  pendingDrawType: 'draw2' | 'wild4' | 'draw5' | 'wild5' | 'wild6' | 'wild10' | null;
+  flipSide?: FlipSide;
+  flipSeq?: number;
   hasDrawnThisTurn: boolean;
   lastDrawnCardId: string | null;
   wild4PlayerId: string | null;
@@ -298,6 +355,7 @@ export interface SanitizedGameState {
   lastRoundPoints: number;
   activeDisruption: ActiveDisruption | null;
   turnsUntilDisruption: number;
+  lastDisruptionEvent?: DisruptionEvent | null;
   turnSeq: number;
   turnDeadlineMs: number | null;
   paused: boolean;
@@ -326,6 +384,7 @@ export interface SanitizedRoomState {
   matchWinnerId: string | null;
   matchWinnerTeam: 'A' | 'B' | null;
   newlyUnlockedAchievements: AchievementId[];
+  myRoundXp?: RoundXpSummary | null;
   myPlayerId: string;
   myHand: Card[];
   partnerId: string | null;
@@ -342,6 +401,7 @@ export interface AuthUser {
   username: string | null;
   displayName: string;
   avatar: string;
+  avatarFrame?: AvatarFrameId;
   cardBack?: CardBackSkin;
   isGuest: boolean;
   isAdmin?: boolean;
@@ -519,4 +579,5 @@ export interface ServerToClientEvents {
   'soundboard:burst': (burst: SoundboardBurst) => void;
   'game:sfx': (payload: { sound: string }) => void;
   'session:taken_over': (payload: { message: string }) => void;
+  'server:announcement': (payload: { message: string | null }) => void;
 }

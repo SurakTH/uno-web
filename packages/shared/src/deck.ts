@@ -1,4 +1,4 @@
-import type { Card, CardColor, CardValue, NumberValue } from './types.js';
+import type { Card, CardColor, CardFace, CardValue, NumberValue } from './types.js';
 
 export const CARD_COLORS: readonly CardColor[] = ['red', 'blue', 'green', 'yellow'];
 
@@ -16,11 +16,16 @@ export const NUMBER_VALUES: readonly NumberValue[] = [
 ];
 
 /**
- * Generates a standard 108-card UNO deck, or 120-card UNO No Mercy deck when `noMercyMode` is true:
- * - Standard: 100 colored cards + 4 wild + 4 wild4 (108)
- * - No Mercy extras: 2x 'discard_all' per color (8) + 2x 'wild6' + 2x 'wild10' (4) -> 120 cards
+ * Generates:
+ * - Standard 108-card UNO deck
+ * - No Mercy 120-card deck (`noMercyMode = true`)
+ * - UNO Flip! 116-card dual-sided deck (`flipMode = true`)
  */
-export function createUnoDeck(noMercyMode = false): Card[] {
+export function createUnoDeck(
+  noMercyMode = false,
+  flipMode = false,
+  rng: () => number = Math.random,
+): Card[] {
   const deck: Card[] = [];
   let seq = 1;
 
@@ -31,6 +36,48 @@ export function createUnoDeck(noMercyMode = false): Card[] {
       value,
     });
   };
+
+  if (flipMode && !noMercyMode) {
+    for (const color of CARD_COLORS) {
+      pushCard(color, '0');
+      for (const num of NUMBER_VALUES.slice(1)) {
+        pushCard(color, num);
+        pushCard(color, num);
+      }
+      for (const action of ['skip', 'reverse', 'draw2', 'flip'] as const) {
+        pushCard(color, action);
+        pushCard(color, action);
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      pushCard('wild', 'wild');
+      pushCard('wild', 'wild4');
+    }
+
+    // Build matching Dark Side faces (116 total)
+    const darkFaces: CardFace[] = [];
+    for (const color of CARD_COLORS) {
+      darkFaces.push({ color, value: '0' });
+      for (const num of NUMBER_VALUES.slice(1)) {
+        darkFaces.push({ color, value: num });
+        darkFaces.push({ color, value: num });
+      }
+      for (const action of ['reverse', 'skip_all', 'draw5', 'flip'] as const) {
+        darkFaces.push({ color, value: action });
+        darkFaces.push({ color, value: action });
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      darkFaces.push({ color: 'wild', value: 'wild' });
+      darkFaces.push({ color: 'wild', value: 'wild5' });
+    }
+
+    const shuffledDark = shuffle(darkFaces, rng);
+    for (let i = 0; i < deck.length; i++) {
+      deck[i].alt = shuffledDark[i];
+    }
+    return deck;
+  }
 
   for (const color of CARD_COLORS) {
     pushCard(color, '0');
