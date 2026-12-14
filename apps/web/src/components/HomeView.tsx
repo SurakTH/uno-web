@@ -39,6 +39,7 @@ interface HomeViewProps {
   pendingPasswordCode?: string | null;
   onClearPendingPasswordCode?: () => void;
   connected: boolean;
+  roomsVersion?: number;
   activeTab: HomeTab;
   onChangeTab: (tab: HomeTab) => void;
   onCreateRoom: (isPublic: boolean, name?: string) => Promise<void>;
@@ -71,6 +72,7 @@ export function HomeView({
   pendingPasswordCode = null,
   onClearPendingPasswordCode,
   connected,
+  roomsVersion = 0,
   activeTab,
   onChangeTab,
   onCreateRoom,
@@ -152,11 +154,16 @@ export function HomeView({
 
   useEffect(() => {
     void fetchRoomsAndBoard();
+  }, [fetchRoomsAndBoard, roomsVersion, activeTab]);
+
+  // Fallback polling only when Socket.IO is disconnected (e.g. unauthenticated visitor when guest play is disabled)
+  useEffect(() => {
+    if (connected) return;
     const id = setInterval(() => {
       void fetchRoomsAndBoard();
-    }, 6000);
+    }, 20_000);
     return () => clearInterval(id);
-  }, [fetchRoomsAndBoard]);
+  }, [connected, fetchRoomsAndBoard]);
 
   useEffect(() => {
     if (pendingPasswordCode) {
@@ -166,7 +173,15 @@ export function HomeView({
     }
   }, [pendingPasswordCode, onClearPendingPasswordCode]);
 
+  const requireAccountOrRedirect = () => {
+    if (user) return false;
+    setError(t('loginRequiredAction'));
+    onChangeTab('account');
+    return true;
+  };
+
   const handleCreate = async () => {
+    if (requireAccountOrRedirect()) return;
     setError(null);
     setBusy(true);
     try {
@@ -179,6 +194,7 @@ export function HomeView({
   };
 
   const handleQuickPlay = async () => {
+    if (requireAccountOrRedirect()) return;
     setError(null);
     setBusy(true);
     try {
@@ -191,6 +207,7 @@ export function HomeView({
   };
 
   const attemptJoin = async (code: string, pw?: string, hasPw?: boolean) => {
+    if (requireAccountOrRedirect()) return;
     if (hasPw && !pw) {
       setPasswordInput('');
       setPasswordModal({ code });
@@ -305,6 +322,26 @@ export function HomeView({
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="tabular-nums">{t('resumeBtn', { code: activeRoomCode })}</span>
+            </button>
+          </div>
+        )}
+
+        {!user && !serverConfig.allowGuestPlay && activeTab !== 'account' && (
+          <div className="mx-auto mb-5 flex max-w-3xl flex-col items-start justify-between gap-3 rounded-2xl border-2 border-[#ffbe3d]/70 bg-[#10131e]/92 px-5 py-3.5 shadow-xl sm:flex-row sm:items-center">
+            <div>
+              <div className="font-display text-sm font-black text-[#ffbe3d]">
+                🔒 {t('guestDisabledBannerTitle')}
+              </div>
+              <div className="mt-0.5 text-xs text-slate-200">
+                {t('guestDisabledBannerDesc')}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onChangeTab('account')}
+              className="shrink-0 rounded-xl border border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 py-2 font-display text-xs font-black text-[#0b0d12] shadow transition-transform hover:scale-105"
+            >
+              {t('signInBtnShort')}
             </button>
           </div>
         )}
@@ -724,6 +761,7 @@ export function HomeView({
             <AccountView
               user={user}
               allowAvatarUpload={serverConfig.allowAvatarUpload}
+              allowGuestPlay={serverConfig.allowGuestPlay}
               onUpdateProfile={onUpdateProfile}
               onLogin={onLogin}
               onRegister={onRegister}

@@ -236,7 +236,9 @@ export function PlayerHand({
 
   const turnPromptText =
     pendingDraw > 0
-      ? t('turnPromptPenalty', { count: pendingDraw })
+      ? playableCardIds.length > 0
+        ? t('turnPromptPenaltyStack', { count: pendingDraw })
+        : t('turnPromptPenalty', { count: pendingDraw })
       : playableCardIds.length > 0
         ? t('turnPromptPlay')
         : t('turnPromptDraw');
@@ -351,7 +353,7 @@ export function PlayerHand({
             <button
               type="button"
               onClick={onDrawCard}
-              className="animate-pulse rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-3.5 py-1.5 font-display text-xs font-black text-[#0b0d12] shadow-lg sm:hidden"
+              className="animate-pulse rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-3.5 py-1.5 font-display text-xs font-black text-[#0b0d12] shadow-lg"
             >
               {pendingDraw > 0 ? t('acceptPenalty', { count: pendingDraw }) : t('drawNow')}
             </button>

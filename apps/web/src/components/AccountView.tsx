@@ -36,6 +36,7 @@ const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string }> = [
 interface AccountViewProps {
   user: AuthUser | null;
   allowAvatarUpload?: boolean;
+  allowGuestPlay?: boolean;
   onUpdateProfile: (payload: {
     displayName?: string;
     avatar?: string;
@@ -58,6 +59,7 @@ interface AccountViewProps {
 export function AccountView({
   user,
   allowAvatarUpload = true,
+  allowGuestPlay = true,
   onUpdateProfile,
   onLogin,
   onRegister,
@@ -231,6 +233,122 @@ export function AccountView({
     user?.stats && user.stats.gamesPlayed > 0
       ? Math.round((user.stats.gamesWon / user.stats.gamesPlayed) * 100)
       : 0;
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-md space-y-4">
+        {!allowGuestPlay && (
+          <div className="rounded-2xl border-2 border-[#ffbe3d]/60 bg-[#ffbe3d]/12 p-4 text-center shadow-lg">
+            <div className="font-display text-base font-black text-[#ffbe3d]">
+              🔒 {t('guestDisabledBannerTitle')}
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-slate-200">
+              {t('guestDisabledBannerDesc')}
+            </p>
+          </div>
+        )}
+
+        <div className="rounded-3xl border-2 border-white/25 bg-[#10131e]/92 p-5 shadow-2xl backdrop-blur-xl sm:p-6">
+          <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setError(null);
+              }}
+              className={`rounded-lg py-2 ${
+                authMode === 'login' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
+              }`}
+            >
+              {t('authTabLogin')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('register');
+                setError(null);
+              }}
+              className={`rounded-lg py-2 ${
+                authMode === 'register' ? 'bg-[#ffbe3d] text-[#0b0d12]' : 'text-slate-300'
+              }`}
+            >
+              {t('authTabRegister')}
+            </button>
+          </div>
+
+          {error && (
+            <div className="mb-4 rounded-xl border border-red-400/50 bg-red-500/20 px-3.5 py-2.5 text-sm font-semibold text-red-200">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+            <div>
+              <label className="mb-1 block text-sm font-semibold text-slate-300">
+                {t('usernameLabel')}
+              </label>
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="w-full rounded-xl border border-white/20 bg-black/45 px-3.5 py-2.5 text-base text-white outline-none focus:border-[#ffbe3d]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-semibold text-slate-300">
+                {t('passwordLabel')}
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl border border-white/20 bg-black/45 px-3.5 py-2.5 text-base text-white outline-none focus:border-[#ffbe3d]"
+              />
+            </div>
+            {authMode === 'register' && (
+              <>
+                <div>
+                  <label className="mb-1 block text-sm font-semibold text-slate-300">
+                    {t('displayNameLabel')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full rounded-xl border border-white/20 bg-black/45 px-3.5 py-2.5 text-base text-white outline-none focus:border-[#ffbe3d]"
+                  />
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {AVATARS.map((av) => (
+                    <button
+                      key={av}
+                      type="button"
+                      onClick={() => setAvatar(av)}
+                      className={`flex items-center justify-center rounded-xl p-1 ${
+                        avatar === av ? 'bg-[#ffbe3d]/20 ring-2 ring-[#ffbe3d]' : 'opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <AvatarPortrait avatar={av} size="xs" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-2xl border-2 border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] py-3 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.01] disabled:opacity-50"
+            >
+              {authMode === 'login' ? t('loginBtn') : t('registerBtn')}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">

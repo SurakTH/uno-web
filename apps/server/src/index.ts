@@ -184,6 +184,12 @@ app.patch('/api/admin/policy', async (req, res) => {
     if ('announcement' in patch) {
       io.emit('server:announcement', { message: policy.announcement ?? null });
     }
+    io.emit('server:config', {
+      allowAvatarUpload: policy.allowAvatarUpload,
+      allowGuestPlay: policy.allowGuestPlay,
+      maxPublicRooms: policy.maxPublicRooms,
+      announcement: policy.announcement,
+    });
     res.json({ ok: true, policy });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -197,6 +203,12 @@ app.post('/api/admin/policy/reset', async (req, res) => {
     setRuntimePolicyCache({});
     const policy = getEffectivePolicy();
     io.emit('server:announcement', { message: null });
+    io.emit('server:config', {
+      allowAvatarUpload: policy.allowAvatarUpload,
+      allowGuestPlay: policy.allowGuestPlay,
+      maxPublicRooms: policy.maxPublicRooms,
+      announcement: policy.announcement,
+    });
     res.json({ ok: true, policy });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

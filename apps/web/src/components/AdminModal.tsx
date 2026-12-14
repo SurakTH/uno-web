@@ -22,11 +22,12 @@ import {
 
 interface AdminModalProps {
   open: boolean;
+  roomsVersion?: number;
   onClose: () => void;
   onPolicyChanged?: () => void;
 }
 
-export function AdminModal({ open, onClose, onPolicyChanged }: AdminModalProps) {
+export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }: AdminModalProps) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'rooms' | 'policy' | 'announce'>('rooms');
   const [data, setData] = useState<AdminOverviewResponse | null>(null);
@@ -57,6 +58,12 @@ export function AdminModal({ open, onClose, onPolicyChanged }: AdminModalProps) 
       void loadOverview();
     }
   }, [open, loadOverview]);
+
+  useEffect(() => {
+    if (open && roomsVersion > 0 && !busy) {
+      void loadOverview();
+    }
+  }, [open, roomsVersion, busy, loadOverview]);
 
   if (!open) return null;
 

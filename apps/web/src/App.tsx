@@ -33,6 +33,7 @@ function UnoAppInner() {
     serverConfig,
     loading,
     refreshMe,
+    applyServerConfig,
     login,
     register,
     updateProfile,
@@ -48,6 +49,8 @@ function UnoAppInner() {
     soundboard,
     nudge,
     announcement: socketAnnouncement,
+    liveServerConfig,
+    roomsVersion,
     closedReason,
     setClosedReason,
     takenOver,
@@ -186,6 +189,13 @@ function UnoAppInner() {
     }
   }, [loading, user, serverConfig.allowGuestPlay]);
 
+  // Sync live server:config updates pushed over Socket.IO
+  useEffect(() => {
+    if (liveServerConfig) {
+      applyServerConfig(liveServerConfig);
+    }
+  }, [liveServerConfig, applyServerConfig]);
+
   // Clear activeRoomCode if room was closed or player was kicked
   useEffect(() => {
     if (closedReason) {
@@ -302,6 +312,7 @@ function UnoAppInner() {
           pendingPasswordCode={pendingInviteJoinCode}
           onClearPendingPasswordCode={() => setPendingInviteJoinCode(null)}
           connected={connected}
+          roomsVersion={roomsVersion}
           activeTab={homeTab}
           onChangeTab={(tab) => {
             setHomeTab(tab);
@@ -439,6 +450,7 @@ function UnoAppInner() {
         <Suspense fallback={null}>
           <AdminModal
             open={adminOpen}
+            roomsVersion={roomsVersion}
             onClose={() => setAdminOpen(false)}
             onPolicyChanged={() => void refreshMe()}
           />

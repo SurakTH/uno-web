@@ -74,6 +74,7 @@ export function ChaosEventSpotlight({ event, darkSide = false }: ChaosEventSpotl
 
   useEffect(() => {
     if (!event?.id) return;
+    if (Date.now() - event.timestamp > 8000) return;
     setVisibleEvent(event);
     setRolling(true);
 

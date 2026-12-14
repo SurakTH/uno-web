@@ -575,21 +575,32 @@ function applyChaosTick(
       log = makeLog('disruption_reverse_storm');
       evType = 'reverse_storm';
     } else if (roll === 3) {
-      // Gift 1 random card from each player holding >=2 cards to next player
-      const n = players.length;
-      const gifts: Array<{ toIdx: number; card: Card }> = [];
-      for (let i = 0; i < n; i++) {
-        if (players[i].hand.length >= 2) {
-          const pickIdx = Math.floor(rng() * players[i].hand.length);
-          const [gifted] = players[i].hand.splice(pickIdx, 1);
-          gifts.push({ toIdx: nextPlayerIndex(i, game.direction, n, 1), card: gifted });
+      // Gift 1 random card from each active player holding >=2 cards to next active player
+      const activeIndices = players
+        .map((p, idx) => (!p.eliminated ? idx : -1))
+        .filter((idx) => idx !== -1);
+      if (activeIndices.length >= 2) {
+        const gifts: Array<{ toIdx: number; card: Card }> = [];
+        for (let k = 0; k < activeIndices.length; k++) {
+          const fromIdx = activeIndices[k];
+          if (players[fromIdx].hand.length >= 2) {
+            const pickIdx = Math.floor(rng() * players[fromIdx].hand.length);
+            const [gifted] = players[fromIdx].hand.splice(pickIdx, 1);
+            const toIdx =
+              game.direction === 1
+                ? activeIndices[(k + 1) % activeIndices.length]
+                : activeIndices[(k - 1 + activeIndices.length) % activeIndices.length];
+            gifts.push({ toIdx, card: gifted });
+          }
         }
-      }
-      for (const g of gifts) {
-        players[g.toIdx].hand.push(g.card);
-      }
-      for (const p of players) {
-        p.calledUno = p.hand.length === 1;
+        for (const g of gifts) {
+          players[g.toIdx].hand.push(g.card);
+        }
+        for (const p of players) {
+          if (!p.eliminated) {
+            p.calledUno = p.hand.length === 1;
+          }
+        }
       }
       log = makeLog('disruption_gift_card');
       evType = 'gift_card';
@@ -1306,6 +1317,11 @@ export function chooseWildColor(
   if (!CARD_COLORS.includes(color)) {
     throw new Error('Invalid color');
   }
+  const bannedColor =
+    gameInput.activeDisruption?.type === 'ban_color' ? gameInput.activeDisruption.bannedColor : undefined;
+  if (bannedColor && color === bannedColor) {
+    throw new Error('COLOR_BANNED');
+  }
 
   const players = clonePlayers(playersInput);
   const topCard = gameInput.discardPile[gameInput.discardPile.length - 1];
@@ -1378,6 +1394,11 @@ export function chooseTarget4(
   }
   if (!CARD_COLORS.includes(color)) {
     throw new Error('Invalid color');
+  }
+  const bannedColor =
+    gameInput.activeDisruption?.type === 'ban_color' ? gameInput.activeDisruption.bannedColor : undefined;
+  if (bannedColor && color === bannedColor) {
+    throw new Error('COLOR_BANNED');
   }
   if (targetPlayerId === playerId) {
     throw new Error('INVALID_TARGET');
@@ -1464,7 +1485,7 @@ export function chooseSwapTarget(
   if (targetPlayerId === playerId) {
     throw new Error('Cannot swap hands with yourself');
   }
-  const targetIdx = playersInput.findIndex((p) => p.id === targetPlayerId);
+  const targetIdx = playersInput.findIndex((p) => p.id === targetPlayerId && !p.eliminated);
   if (targetIdx === -1) {
     throw new Error('Target player not found');
   }
@@ -1995,28 +2016,36 @@ export function playCards(
   });
 
   if (lastCard.value === '0' && rules.sevenZeroSwap) {
-    const n = players.length;
-    const oldHands = players.map((p) => p.hand);
-    for (let i = 0; i < n; i++) {
-      const targetIdx = nextPlayerIndex(i, gameInput.direction, n, 1);
-      players[targetIdx].hand = oldHands[i];
-      players[targetIdx].calledUno = players[targetIdx].hand.length === 1;
+    const activeIndices = players
+      .map((p, idx) => (!p.eliminated ? idx : -1))
+      .filter((idx) => idx !== -1);
+    const oldHands = activeIndices.map((idx) => players[idx].hand);
+    for (let k = 0; k < activeIndices.length; k++) {
+      const toIdx =
+        gameInput.direction === 1
+          ? activeIndices[(k + 1) % activeIndices.length]
+          : activeIndices[(k - 1 + activeIndices.length) % activeIndices.length];
+      players[toIdx].hand = oldHands[k];
+      players[toIdx].calledUno = players[toIdx].hand.length === 1;
     }
     unoVulnerablePlayerId = null;
     log = makeLog('played_zero_rotate', { player: player.displayName });
   } else if (lastCard.value === '7' && rules.sevenZeroSwap) {
-    if (players.length === 2) {
-      const otherIdx = (playerIdx + 1) % 2;
-      const tmp = players[playerIdx].hand;
-      players[playerIdx].hand = players[otherIdx].hand;
-      players[otherIdx].hand = tmp;
-      players[playerIdx].calledUno = players[playerIdx].hand.length === 1;
-      players[otherIdx].calledUno = players[otherIdx].hand.length === 1;
-      unoVulnerablePlayerId = null;
-      log = makeLog('played_seven_swap', {
-        player: player.displayName,
-        target: players[otherIdx].displayName,
-      });
+    const others = players.filter((p) => p.id !== player.id && !p.eliminated);
+    if (others.length <= 1) {
+      const targetPlayer = others[0];
+      if (targetPlayer) {
+        const tmp = player.hand;
+        player.hand = targetPlayer.hand;
+        targetPlayer.hand = tmp;
+        player.calledUno = player.hand.length === 1;
+        targetPlayer.calledUno = targetPlayer.hand.length === 1;
+        unoVulnerablePlayerId = null;
+        log = makeLog('played_seven_swap', {
+          player: player.displayName,
+          target: targetPlayer.displayName,
+        });
+      }
     } else {
       phase = 'awaiting_swap_target';
       nextIdx = playerIdx;
@@ -2191,6 +2220,7 @@ export function catchUno(
   catcherId: string,
   targetPlayerId: string,
   rng: () => number = Math.random,
+  rules: HouseRules = DEFAULT_HOUSE_RULES,
 ): EngineResult {
   if (gameInput.phase === 'finished') {
     throw new Error('Game already finished');
@@ -2242,7 +2272,7 @@ export function catchUno(
       sfx: 'penalty',
       log,
     },
-    DEFAULT_HOUSE_RULES,
+    rules,
     rng,
   );
 }

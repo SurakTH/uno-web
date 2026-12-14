@@ -710,4 +710,47 @@ describe('UNO engine rules', () => {
     expect(afterPlay.game.predictionsLocked).toBe(true);
     expect((afterPlay.game.handHistory?.length ?? 0)).toBeGreaterThanOrEqual(2);
   });
+
+  it('skips eliminated players in 7-0 combo rotation/swap and blocks bannedColor in wild prompts', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = {
+      ...DEFAULT_HOUSE_RULES,
+      noMercyMode: true,
+      sevenZeroSwap: true,
+      multiPlayNumbers: true,
+      chaosMode: true,
+      wildTarget4: true,
+    };
+    const base = startNewGame(players, rules);
+    base.players[1].eliminated = true;
+    base.players[1].hand = [];
+    base.players[0].hand = [card('r0', 'red', '0'), card('b0', 'blue', '0'), card('r9', 'red', '9')];
+    base.players[2].hand = [card('g3', 'green', '3')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+
+    const rotated = playCards(base.players, base.game, rules, 'p1', ['r0', 'b0']);
+    expect(rotated.players[1].hand).toHaveLength(0);
+    expect(rotated.players[2].hand.map((c) => c.id)).toEqual(['r9']);
+
+    // chooseSwapTarget rejects eliminated player
+    rotated.game.phase = 'awaiting_swap_target';
+    rotated.game.currentPlayerIndex = 0;
+    expect(() => chooseSwapTarget(rotated.players, rotated.game, rules, 'p1', 'p2')).toThrow();
+
+    // ban_color blocks choosing banned color
+    rotated.game.activeDisruption = { type: 'ban_color', bannedColor: 'yellow', turnsRemaining: 2 };
+    rotated.game.phase = 'awaiting_wild_color';
+    expect(() => chooseWildColor(rotated.players, rotated.game, rules, 'p1', 'yellow')).toThrow('COLOR_BANNED');
+
+    rotated.game.phase = 'awaiting_target4';
+    expect(() => chooseTarget4(rotated.players, rotated.game, rules, 'p1', 'yellow', 'p3')).toThrow('COLOR_BANNED');
+
+    // No Mercy allows wild4/wild6/wild10 stack even when stackDraw4 is false
+    const stackRules: HouseRules = { ...DEFAULT_HOUSE_RULES, noMercyMode: true, stackDraw4: false };
+    rotated.game.phase = 'awaiting_wild4_response';
+    rotated.game.currentPlayerIndex = 2;
+    rotated.players[2].hand = [card('w4', 'wild', 'wild4'), card('w6', 'wild', 'wild6'), card('r1', 'red', '1')];
+    expect(getPlayableCardIds(rotated.players, rotated.game, stackRules, 'p3')).toEqual(['w4', 'w6']);
+  });
 });

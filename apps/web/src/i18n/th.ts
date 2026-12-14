@@ -648,6 +648,14 @@ export const th = {
   banter_catch_2: 'จับได้คาหนังคาเขา! 🚨',
   banter_win_1: 'GG! รอบหน้าเจอกันใหม่! 🏆',
   banter_win_2: 'มือขึ้นสุดๆ วันนี้! 🎉',
+
+  wild4StackBtn: '⚡ สวนคืน / Stack (+{val})',
+  turnPromptPenaltyStack: '⚡ โดนจั่ว +{count}! ลงไพ่ที่เรืองแสงเพื่อส่งต่อ (Stack) หรือกดรับไพ่',
+  guestDisabledBannerTitle: 'ระบบปิดการเล่นแบบ Guest ชั่วคราว',
+  guestDisabledBannerDesc: 'แอดมินตั้งค่าให้เฉพาะสมาชิกเข้าเล่นได้ กรุณาเข้าสู่ระบบหรือสมัครสมาชิกฟรี (ยังดูห้องสาธารณะและอันดับได้)',
+  loginRequiredAction: 'กรุณาเข้าสู่ระบบหรือสมัครสมาชิกก่อนสร้างหรือเข้าร่วมห้อง',
+  signInBtnShort: 'เข้าสู่ระบบ',
+  COLOR_BANNED: 'สีนี้กำลังโดนแบนในโหมด Chaos!',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

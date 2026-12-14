@@ -642,4 +642,12 @@ export const en: TranslationDict = {
   banter_catch_2: 'Caught red-handed! 🚨',
   banter_win_1: 'GG! Rematch anytime! 🏆',
   banter_win_2: 'Unstoppable today! 🎉',
+
+  wild4StackBtn: '⚡ Stack Back (+{val})',
+  turnPromptPenaltyStack: '⚡ +{count} penalty! Play a glowing card to Stack or Accept',
+  guestDisabledBannerTitle: 'Guest Play Is Currently Disabled',
+  guestDisabledBannerDesc: 'Only registered accounts can play right now. Please sign in or register for free (you can still browse rooms & leaderboard).',
+  loginRequiredAction: 'Please sign in or register before creating or joining a room',
+  signInBtnShort: 'Sign In',
+  COLOR_BANNED: 'This color is currently banned by Chaos!',
 };

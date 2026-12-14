@@ -326,16 +326,31 @@ export function GameTable({
       (!game.hasDrawnThisTurn || room.rules.drawUntilPlayable || game.pendingDraw > 0),
   );
 
-  // Desktop Keyboard Shortcuts (Space=Draw, U=UNO, P=Pass, Esc=Close Rules)
+  // Desktop Keyboard Shortcuts (Space=Draw, U=UNO, P=Pass, Esc=Close Overlays)
   useEffect(() => {
+    const anyOverlayOpen =
+      rulesOpen ||
+      qrOpen ||
+      hostMenuOpen ||
+      mobileMenuOpen ||
+      chaosInfoOpen ||
+      Boolean(inspectedOppId) ||
+      Boolean(confirmAction);
+
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'Escape') {
         setRulesOpen(false);
+        setQrOpen(false);
+        setHostMenuOpen(false);
+        setMobileMenuOpen(false);
+        setChaosInfoOpen(false);
+        setInspectedOppId(null);
+        setConfirmAction(null);
         return;
       }
-      if (!game || game.phase === 'finished' || game.paused) return;
+      if (!game || game.phase !== 'playing' || game.paused || anyOverlayOpen) return;
       if (e.code === 'Space' && canDraw) {
         e.preventDefault();
         void onDrawCard();
@@ -347,7 +362,22 @@ export function GameTable({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [game, canDraw, canCallUno, canPass, onDrawCard, onCallUno, onPassTurn]);
+  }, [
+    game,
+    canDraw,
+    canCallUno,
+    canPass,
+    rulesOpen,
+    qrOpen,
+    hostMenuOpen,
+    mobileMenuOpen,
+    chaosInfoOpen,
+    inspectedOppId,
+    confirmAction,
+    onDrawCard,
+    onCallUno,
+    onPassTurn,
+  ]);
 
   if (!game) return null;
 
@@ -825,7 +855,7 @@ export function GameTable({
       </div>
 
       {/* Middle Arena Row */}
-      <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center justify-center px-2 lg:justify-between lg:px-8">
+      <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-7xl flex-1 items-center justify-center px-2 lg:justify-between lg:px-8">
         <div className="hidden flex-col gap-4 lg:flex">
           {leftOpponents.map((opp) => (
             <OpponentSeat
@@ -849,7 +879,7 @@ export function GameTable({
           ))}
         </div>
 
-        <div className="flex flex-1 flex-col items-center justify-center">
+        <div className="relative flex flex-1 flex-col items-center justify-center">
           <ArenaCenter
             game={game}
             darkSide={darkSide}
@@ -860,16 +890,15 @@ export function GameTable({
             onDrawCard={() => void onDrawCard()}
           />
 
-          <div className="mt-1 w-full max-w-lg px-2">
+          <div className="pointer-events-auto absolute inset-x-2 -bottom-2 z-30 mx-auto w-full max-w-lg sm:bottom-0">
             <Wild4Prompt
               open={isMyTurn && !game.paused && game.phase === 'awaiting_wild4_response'}
               pendingDraw={game.pendingDraw}
               canChallenge={game.wild4CanChallenge}
-              canStackWild4={
-                room.rules.stackDraw4 && room.myHand.some((c) => c.value === 'wild4')
-              }
+              stackCards={room.myHand.filter((c) => room.playableCardIds.includes(c.id))}
               onAccept={() => void onRespondWild4('accept')}
               onChallenge={() => void onRespondWild4('challenge')}
+              onStackCard={(card) => handleCardClick(card)}
             />
           </div>
         </div>
@@ -1373,12 +1402,13 @@ export function GameTable({
       <WildColorModal
         open={isMyTurn && game.phase === 'awaiting_wild_color'}
         darkSide={darkSide}
+        bannedColor={bannedColor}
         onSelect={(color) => void onChooseColor(color)}
       />
 
       <SwapTargetModal
         open={isMyTurn && game.phase === 'awaiting_swap_target'}
-        opponents={opponents}
+        opponents={opponents.filter((o) => !o.eliminated)}
         onSelect={(targetId) => void onChooseSwap(targetId)}
       />
 

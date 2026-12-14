@@ -13,6 +13,7 @@ import {
   drawCard,
   findBotJumpIn,
   jumpInCard,
+  nextActivePlayerIndex,
   passTurn,
   playCard,
   playCards,
@@ -138,6 +139,15 @@ export class RoomManager {
   private catchTimers = new Map<string, NodeJS.Timeout>(); // roomCode -> timer
   private jumpInTimers = new Map<string, NodeJS.Timeout>(); // roomCode -> timer
   private lastChatAt = new Map<string, number>(); // socketId -> ms
+  private roomsChangedTimer: NodeJS.Timeout | null = null;
+
+  private notifyRoomsChanged(): void {
+    if (this.roomsChangedTimer) return;
+    this.roomsChangedTimer = setTimeout(() => {
+      this.roomsChangedTimer = null;
+      this.io.emit('rooms:changed');
+    }, 250);
+  }
   private lastEmoteAt = new Map<string, number>(); // socketId -> ms
   private lastTauntAt = new Map<string, number>(); // socketId -> ms
   private lastSoundboardAt = new Map<string, number>(); // socketId -> ms
@@ -243,6 +253,7 @@ export class RoomManager {
 
     this.rooms.delete(room.code);
     await deleteRoom(room.code);
+    this.notifyRoomsChanged();
   }
 
   private async cleanupUserPreviousRoom(
@@ -342,6 +353,7 @@ export class RoomManager {
         removed++;
       } else if (changed) {
         await saveRoom(room);
+        this.notifyRoomsChanged();
       }
     }
 
@@ -468,7 +480,7 @@ export class RoomManager {
   }
 
   private async handleRoundFinished(room: RoomState): Promise<void> {
-    if (room.game?.phase !== 'finished' || !room.game.winnerId) return;
+    if (room.status === 'finished' || room.game?.phase !== 'finished' || !room.game.winnerId) return;
     room.status = 'finished';
     const winner = room.players.find((p) => p.id === room.game!.winnerId);
     const pts = room.game.lastRoundPoints ?? 0;
@@ -608,12 +620,16 @@ export class RoomManager {
     );
     room.roundUnlockedByUser = unlockedByUser;
     room.roundXpByUser = xpByUser;
+    this.notifyRoomsChanged();
   }
 
   private async persistAndBroadcast(room: RoomState, sfx?: string): Promise<void> {
     room.updatedAt = Date.now();
     this.rooms.set(room.code, room);
     await saveRoom(room);
+    if (room.status !== 'playing') {
+      this.notifyRoomsChanged();
+    }
 
     const socketsInRoom = await this.io.in(room.code).fetchSockets();
     for (const sock of socketsInRoom) {
@@ -743,11 +759,14 @@ export class RoomManager {
     if (room.game.unoVulnerablePlayerId !== targetId) return;
 
     try {
-      const res = catchUno(room.players, room.game, catcherId, targetId);
+      const res = catchUno(room.players, room.game, catcherId, targetId, Math.random, room.rules);
       room.players = res.players;
       room.game = res.game;
       this.pushLog(room, res.log);
+      maybeEmitBotBanter(this.io, room, catcherId, 'bot_caught_someone');
+      await this.handleRoundFinished(room);
       await this.persistAndBroadcast(room, res.sfx);
+      this.scheduleTurnAndBots(room);
     } catch {
       // Ignore if state changed concurrently
     }
@@ -867,26 +886,45 @@ export class RoomManager {
 
     try {
       let res;
+      const bannedColor =
+        room.game.activeDisruption?.type === 'ban_color'
+          ? room.game.activeDisruption.bannedColor
+          : undefined;
+      const validColors = CARD_COLORS.filter((c) => c !== bannedColor);
+
       if (room.game.phase === 'awaiting_wild_color') {
-        const color = CARD_COLORS[Math.floor(Math.random() * CARD_COLORS.length)];
+        const color = validColors[Math.floor(Math.random() * validColors.length)] ?? 'red';
         res = chooseWildColor(room.players, room.game, room.rules, current.id, color);
       } else if (room.game.phase === 'awaiting_swap_target') {
-        const others = room.players.filter((p) => p.id !== current.id);
-        res = chooseSwapTarget(room.players, room.game, room.rules, current.id, others[0].id);
+        const others = room.players.filter((p) => p.id !== current.id && !p.eliminated);
+        if (others.length === 0) return;
+        const target = others[Math.floor(Math.random() * others.length)];
+        res = chooseSwapTarget(room.players, room.game, room.rules, current.id, target.id);
+      } else if (room.game.phase === 'awaiting_target4') {
+        const color = validColors[Math.floor(Math.random() * validColors.length)] ?? 'red';
+        const others = room.players.filter((p) => p.id !== current.id && !p.eliminated);
+        if (others.length === 0) return;
+        const target = others[Math.floor(Math.random() * others.length)];
+        res = chooseTarget4(room.players, room.game, room.rules, current.id, color, target.id);
+        maybeEmitBotBanter(this.io, room, target.id, 'bot_hit_heavy');
       } else if (room.game.phase === 'awaiting_wild4_response') {
         res = respondToWild4(room.players, room.game, room.rules, current.id, 'accept');
       } else if (room.game.hasDrawnThisTurn && !room.rules.drawUntilPlayable) {
         res = passTurn(room.players, room.game, room.rules, current.id);
       } else {
         res = drawCard(room.players, room.game, room.rules, current.id);
-        // If drawUntilPlayable kept turn on same player, force pass if still their turn
+        // If drawUntilPlayable kept turn on same player, force pass to next active seat
         if (
+          res.game.phase === 'playing' &&
           room.rules.drawUntilPlayable &&
           res.game.currentPlayerIndex === room.game.currentPlayerIndex
         ) {
-          res.game.currentPlayerIndex =
-            (res.game.currentPlayerIndex + res.game.direction + res.players.length) %
-            res.players.length;
+          res.game.currentPlayerIndex = nextActivePlayerIndex(
+            res.players,
+            res.game.currentPlayerIndex,
+            res.game.direction,
+            1,
+          );
           res.game.turnSeq += 1;
         }
       }
@@ -894,6 +932,7 @@ export class RoomManager {
       room.players = res.players;
       room.game = res.game;
       this.pushLog(room, makeLog('turn_timeout', { player: current.displayName }));
+      await this.handleRoundFinished(room);
       await this.persistAndBroadcast(room, res.sfx);
       this.scheduleTurnAndBots(room);
     } catch (err) {
@@ -979,6 +1018,7 @@ export class RoomManager {
       await addPublicRoom(code);
     }
     await this.persistAndBroadcast(room);
+    this.notifyRoomsChanged();
     return code;
   }
 
@@ -1243,6 +1283,7 @@ export class RoomManager {
     this.socketToRoom.set(socket.id, code);
     await setUserActiveRoom(user.id, code);
     await this.persistAndBroadcast(room);
+    this.notifyRoomsChanged();
     return code;
   }
 
@@ -1562,6 +1603,7 @@ export class RoomManager {
     room.kickedIds = [];
     this.pushLog(room, res.log);
     await this.persistAndBroadcast(room, res.sfx);
+    this.notifyRoomsChanged();
     this.scheduleTurnAndBots(room);
   }
 
@@ -1621,6 +1663,7 @@ export class RoomManager {
     room.kickedIds = [];
     this.pushLog(room, res.log);
     await this.persistAndBroadcast(room, res.sfx);
+    this.notifyRoomsChanged();
     this.scheduleTurnAndBots(room);
   }
 
@@ -1702,6 +1745,7 @@ export class RoomManager {
       await sock.leave(room.code);
       sock.emit('room:closed', { reason: 'HOST_CLOSED' });
     }
+    this.notifyRoomsChanged();
   }
 
   async kickMidGame(socket: IOSocket, targetPlayerId: string): Promise<void> {
@@ -1876,6 +1920,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -1889,6 +1934,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -1976,6 +2022,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -1997,11 +2044,13 @@ export class RoomManager {
     if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
     if (room.game.paused) throw new Error('GAME_PAUSED');
 
-    const res = catchUno(room.players, room.game, user.id, targetPlayerId);
+    const res = catchUno(room.players, room.game, user.id, targetPlayerId, Math.random, room.rules);
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
+    this.scheduleTurnAndBots(room);
   }
 
   async sendChat(socket: IOSocket, rawText: string): Promise<void> {

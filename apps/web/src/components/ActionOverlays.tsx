@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CardColor, SanitizedPlayerSeat } from '@uno/shared';
+import type { Card, CardColor, SanitizedPlayerSeat } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { usePreferences } from '../lib/preferences.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
@@ -91,10 +91,11 @@ const DARK_WILD_COLORS: Array<{
 interface WildColorModalProps {
   open: boolean;
   darkSide?: boolean;
+  bannedColor?: CardColor;
   onSelect: (color: CardColor) => void;
 }
 
-export function WildColorModal({ open, darkSide = false, onSelect }: WildColorModalProps) {
+export function WildColorModal({ open, darkSide = false, bannedColor, onSelect }: WildColorModalProps) {
   const { t } = useI18n();
   const { colorblindMode } = usePreferences();
   if (!open) return null;
@@ -109,19 +110,25 @@ export function WildColorModal({ open, darkSide = false, onSelect }: WildColorMo
 
         {/* Circular 4-Quadrant Glowing UNO Color Wheel */}
         <div className="relative grid h-56 w-56 grid-cols-2 grid-rows-2 gap-2.5 rounded-full border-4 border-white/85 bg-[#0b0d12] p-2.5 shadow-[0_0_45px_rgba(255,190,61,0.35)]">
-          {wheel.map((item) => (
-            <button
-              key={item.color}
-              type="button"
-              onClick={() => onSelect(item.color)}
-              className={`flex flex-col items-center justify-center gap-0.5 border-2 border-white/90 font-display text-sm font-black shadow-inner transition-transform duration-150 hover:scale-105 ${item.bg} ${item.corner}`}
-            >
-              <span className={colorblindMode ? 'text-xl font-black' : 'text-lg'}>
-                {colorblindMode ? `${item.code} ${item.shape}` : item.shape}
-              </span>
-              <span>{t(item.labelKey)}</span>
-            </button>
-          ))}
+          {wheel.map((item) => {
+            const disabled = item.color === bannedColor;
+            return (
+              <button
+                key={item.color}
+                type="button"
+                disabled={disabled}
+                onClick={() => onSelect(item.color)}
+                className={`flex flex-col items-center justify-center gap-0.5 border-2 border-white/90 font-display text-sm font-black shadow-inner transition-transform duration-150 ${item.bg} ${item.corner} ${
+                  disabled ? 'cursor-not-allowed opacity-25 grayscale' : 'hover:scale-105'
+                }`}
+              >
+                <span className={colorblindMode ? 'text-xl font-black' : 'text-lg'}>
+                  {disabled ? '🔒' : colorblindMode ? `${item.code} ${item.shape}` : item.shape}
+                </span>
+                <span>{t(item.labelKey)}</span>
+              </button>
+            );
+          })}
           <div className="pointer-events-none absolute top-1/2 left-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-[#10131e] font-display text-xs font-black text-[#ffbe3d] shadow-lg">
             UNO
           </div>
@@ -174,33 +181,56 @@ interface Wild4PromptProps {
   open: boolean;
   pendingDraw: number;
   canChallenge: boolean;
-  canStackWild4: boolean;
+  stackCards?: Card[];
   onAccept: () => void;
   onChallenge: () => void;
+  onStackCard?: (card: Card) => void;
 }
 
 export function Wild4Prompt({
   open,
   pendingDraw,
   canChallenge,
-  canStackWild4,
+  stackCards = [],
   onAccept,
   onChallenge,
+  onStackCard,
 }: Wild4PromptProps) {
   const { t } = useI18n();
   if (!open) return null;
 
+  const firstStack = stackCards[0];
+  const stackLabelVal =
+    firstStack?.value === 'wild10'
+      ? '10'
+      : firstStack?.value === 'wild6'
+        ? '6'
+        : firstStack?.value === 'wild5'
+          ? '5'
+          : '4';
+
   return (
-    <div className="mx-auto w-full max-w-lg rounded-2xl border-2 border-white/80 bg-[#10131e]/95 p-4 text-center shadow-2xl backdrop-blur-md">
-      <div className="font-display text-lg font-black text-[#ffbe3d] tabular-nums">
-        {t('wild4AlertTitle', { count: pendingDraw })}
+    <div className="mx-auto w-full max-w-lg rounded-2xl border-2 border-[#ffbe3d] bg-[#10131e]/95 px-3.5 py-2.5 text-center shadow-[0_8px_32px_rgba(0,0,0,0.75)] backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+        <span className="font-display text-sm font-black text-[#ffbe3d] tabular-nums sm:text-base">
+          {t('wild4AlertTitle', { count: pendingDraw })}
+        </span>
+        <span className="text-xs text-slate-200">{t('wild4AlertDesc')}</span>
       </div>
-      <p className="mt-1 text-sm text-slate-200">{t('wild4AlertDesc')}</p>
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5">
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+        {firstStack && onStackCard && (
+          <button
+            type="button"
+            onClick={() => onStackCard(firstStack)}
+            className="animate-pulse rounded-xl border-2 border-white bg-gradient-to-r from-[#ff3b30] via-[#f97316] to-[#ffbe3d] px-3.5 py-1.5 font-display text-xs font-black text-white shadow-lg transition-transform hover:scale-105 sm:text-sm"
+          >
+            {t('wild4StackBtn', { val: stackLabelVal })}
+          </button>
+        )}
         <button
           type="button"
           onClick={onAccept}
-          className="rounded-xl border-2 border-white bg-white px-4 py-2 font-display text-sm font-black text-[#0b0d12] shadow transition-transform hover:scale-105"
+          className="rounded-xl border-2 border-white bg-white px-3.5 py-1.5 font-display text-xs font-black text-[#0b0d12] shadow transition-transform hover:scale-105 sm:text-sm"
         >
           {t('wild4AcceptBtn', { count: pendingDraw })}
         </button>
@@ -208,15 +238,12 @@ export function Wild4Prompt({
           <button
             type="button"
             onClick={onChallenge}
-            className="rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 py-2 font-display text-sm font-black text-[#0b0d12] shadow transition-transform hover:scale-105"
+            className="rounded-xl border-2 border-white/80 bg-[#28d4f0] px-3.5 py-1.5 font-display text-xs font-black text-[#0b0d12] shadow transition-transform hover:scale-105 sm:text-sm"
           >
             {t('wild4ChallengeBtn')}
           </button>
         )}
       </div>
-      {canStackWild4 && (
-        <div className="mt-2 text-xs font-semibold text-[#ffbe3d]">{t('wild4StackHint')}</div>
-      )}
     </div>
   );
 }

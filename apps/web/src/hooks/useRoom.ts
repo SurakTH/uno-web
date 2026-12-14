@@ -7,6 +7,7 @@ import type {
   HouseRules,
   NudgeBurst,
   SanitizedRoomState,
+  ServerPublicConfig,
   SoundboardBurst,
   SoundboardKey,
   TauntBurst,
@@ -21,6 +22,8 @@ export function useRoom(token: string | null) {
   const [soundboard, setSoundboard] = useState<SoundboardBurst | null>(null);
   const [nudge, setNudge] = useState<NudgeBurst | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
+  const [liveServerConfig, setLiveServerConfig] = useState<ServerPublicConfig | null>(null);
+  const [roomsVersion, setRoomsVersion] = useState(0);
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [takenOver, setTakenOver] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -82,6 +85,13 @@ export function useRoom(token: string | null) {
     const onAnnouncement = (payload: { message: string | null }) => {
       setAnnouncement(payload.message ?? null);
     };
+    const onServerConfig = (cfg: ServerPublicConfig) => {
+      setLiveServerConfig(cfg);
+      setAnnouncement(cfg.announcement ?? null);
+    };
+    const onRoomsChanged = () => {
+      setRoomsVersion((v) => v + 1);
+    };
     const onNudged = (burst: NudgeBurst) => {
       setNudge(burst);
       if (burst.targetPlayerId === roomRef.current?.myPlayerId) {
@@ -124,6 +134,8 @@ export function useRoom(token: string | null) {
     socket.on('session:taken_over', onTakenOver);
     socket.on('room:nudged', onNudged);
     socket.on('server:announcement', onAnnouncement);
+    socket.on('server:config', onServerConfig);
+    socket.on('rooms:changed', onRoomsChanged);
 
     if (socket.connected) {
       setConnected(true);
@@ -142,6 +154,8 @@ export function useRoom(token: string | null) {
       socket.off('session:taken_over', onTakenOver);
       socket.off('room:nudged', onNudged);
       socket.off('server:announcement', onAnnouncement);
+      socket.off('server:config', onServerConfig);
+      socket.off('rooms:changed', onRoomsChanged);
     };
   }, [token]);
 
@@ -401,6 +415,8 @@ export function useRoom(token: string | null) {
     soundboard,
     nudge,
     announcement,
+    liveServerConfig,
+    roomsVersion,
     setAnnouncement,
     closedReason,
     setClosedReason,

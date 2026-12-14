@@ -70,12 +70,22 @@ export function useAuth() {
 
   const refreshMe = useCallback(async () => {
     try {
-      const res = await authApi.me();
-      setUser(res.user);
-      setActiveRoomCode(res.activeRoomCode);
+      const [cfg, res] = await Promise.all([
+        configApi.get().catch(() => null),
+        authApi.me().catch(() => null),
+      ]);
+      if (cfg) setServerConfig(cfg);
+      if (res) {
+        setUser(res.user);
+        setActiveRoomCode(res.activeRoomCode);
+      }
     } catch {
       // Ignore transient refresh errors
     }
+  }, []);
+
+  const applyServerConfig = useCallback((cfg: ServerPublicConfig) => {
+    setServerConfig(cfg);
   }, []);
 
   const register = useCallback(
@@ -169,6 +179,7 @@ export function useAuth() {
     serverConfig,
     loading,
     refreshMe,
+    applyServerConfig,
     login,
     register,
     updateProfile,

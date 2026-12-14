@@ -98,3 +98,5 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 * `game:sfx` (`{ sound: string }`)
 * `session:taken_over` (`{ message: string }`)
 * `server:announcement` (`{ message: string | null }`)
+* `server:config` (`ServerPublicConfig` — live push when Admin updates policy)
+* `rooms:changed` (debounced live signal when rooms are created, closed, or change status/presence)

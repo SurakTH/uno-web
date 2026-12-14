@@ -631,4 +631,6 @@ export interface ServerToClientEvents {
   'game:sfx': (payload: { sound: string }) => void;
   'session:taken_over': (payload: { message: string }) => void;
   'server:announcement': (payload: { message: string | null }) => void;
+  'server:config': (cfg: ServerPublicConfig) => void;
+  'rooms:changed': () => void;
 }

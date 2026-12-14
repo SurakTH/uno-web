@@ -1,4 +1,4 @@
-import { Shield, User } from 'lucide-react';
+import { LogIn, Shield, User } from 'lucide-react';
 import type { AuthUser } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AudioPopover } from './AudioPopover.tsx';
@@ -91,14 +91,23 @@ export function HeaderBar({
             onClick={onOpenAuth}
             className="flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-black/45 pr-3 pl-1.5 text-sm font-bold text-white transition-colors duration-150 hover:border-[#ffbe3d]"
           >
-            <AvatarPortrait avatar={user?.avatar ?? '🦊'} frame={user?.avatarFrame} size="xs" />
-            <span className="max-w-[78px] truncate sm:max-w-[115px]">{user?.displayName ?? t('accountBtn')}</span>
-            {user?.isGuest ? (
-              <span className="hidden rounded-md bg-white/15 px-1.5 py-0.5 text-xs font-semibold text-slate-200 sm:inline">
-                {t('guestBadge')}
-              </span>
+            {user ? (
+              <>
+                <AvatarPortrait avatar={user.avatar} frame={user.avatarFrame} size="xs" />
+                <span className="max-w-[78px] truncate sm:max-w-[115px]">{user.displayName}</span>
+                {user.isGuest ? (
+                  <span className="hidden rounded-md bg-white/15 px-1.5 py-0.5 text-xs font-semibold text-slate-200 sm:inline">
+                    {t('guestBadge')}
+                  </span>
+                ) : (
+                  <User className="hidden h-3.5 w-3.5 text-[#28d4f0] sm:inline" />
+                )}
+              </>
             ) : (
-              <User className="hidden h-3.5 w-3.5 text-[#28d4f0] sm:inline" />
+              <>
+                <LogIn className="ml-1.5 h-4 w-4 text-[#ffbe3d]" />
+                <span className="text-[#ffbe3d]">{t('signInBtnShort')}</span>
+              </>
             )}
           </button>
         </div>
