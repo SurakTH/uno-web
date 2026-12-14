@@ -37,6 +37,7 @@ interface AccountViewProps {
   user: AuthUser | null;
   allowAvatarUpload?: boolean;
   allowGuestPlay?: boolean;
+  allowRegistration?: boolean;
   onUpdateProfile: (payload: {
     displayName?: string;
     avatar?: string;
@@ -60,6 +61,7 @@ export function AccountView({
   user,
   allowAvatarUpload = true,
   allowGuestPlay = true,
+  allowRegistration = true,
   onUpdateProfile,
   onLogin,
   onRegister,
@@ -72,6 +74,12 @@ export function AccountView({
 
   const [section, setSection] = useState<'customize' | 'achievements' | 'history' | 'security'>('customize');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+
+  useEffect(() => {
+    if (!allowRegistration && authMode === 'register') {
+      setAuthMode('login');
+    }
+  }, [allowRegistration, authMode]);
 
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [avatar, setAvatar] = useState(user?.avatar ?? '🦊');
@@ -153,6 +161,7 @@ export function AccountView({
     if (msg === 'AVATAR_UPLOAD_DISABLED') return t('avatarUploadDisabledNotice');
     if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
     if (msg === 'COSMETIC_LOCKED') return t('COSMETIC_LOCKED');
+    if (msg === 'REGISTRATION_DISABLED') return t('REGISTRATION_DISABLED');
     if (msg === 'RATE_LIMITED') return t('rateLimitedMsg');
     return t(msg);
   };
@@ -263,32 +272,45 @@ export function AccountView({
         )}
 
         <div className="rounded-3xl border-2 border-white/25 bg-[#10131e]/92 p-5 shadow-2xl backdrop-blur-xl sm:p-6">
-          <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('login');
-                setError(null);
-              }}
-              className={`rounded-lg py-2 ${
-                authMode === 'login' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
-              }`}
-            >
+          {!allowRegistration && (
+            <div className="mb-4 rounded-xl border border-amber-400/40 bg-amber-500/12 px-3.5 py-2.5 text-xs text-amber-100">
+              <div className="font-bold text-amber-300">🔒 {t('registrationDisabledNotice')}</div>
+              <div className="mt-0.5 text-amber-100/85">{t('registrationDisabledSub')}</div>
+            </div>
+          )}
+
+          {allowRegistration ? (
+            <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setError(null);
+                }}
+                className={`rounded-lg py-2 ${
+                  authMode === 'login' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
+                }`}
+              >
+                {t('authTabLogin')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setError(null);
+                }}
+                className={`rounded-lg py-2 ${
+                  authMode === 'register' ? 'bg-[#ffbe3d] text-[#0b0d12]' : 'text-slate-300'
+                }`}
+              >
+                {t('authTabRegister')}
+              </button>
+            </div>
+          ) : (
+            <div className="mb-4 font-display text-base font-black text-white">
               {t('authTabLogin')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('register');
-                setError(null);
-              }}
-              className={`rounded-lg py-2 ${
-                authMode === 'register' ? 'bg-[#ffbe3d] text-[#0b0d12]' : 'text-slate-300'
-              }`}
-            >
-              {t('authTabRegister')}
-            </button>
-          </div>
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 rounded-xl border border-red-400/50 bg-red-500/20 px-3.5 py-2.5 text-sm font-semibold text-red-200">
@@ -485,12 +507,12 @@ export function AccountView({
               <button
                 type="button"
                 onClick={() => {
-                  setAuthMode('register');
+                  setAuthMode(allowRegistration ? 'register' : 'login');
                   setSection('security');
                 }}
                 className="mt-2 block w-full rounded-xl bg-[#ffbe3d] py-1.5 font-display font-black text-[#0b0d12]"
               >
-                {t('authTabRegister')}
+                {allowRegistration ? t('authTabRegister') : t('authTabLogin')}
               </button>
             </div>
           )}
@@ -1069,32 +1091,45 @@ export function AccountView({
               </>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setError(null);
-                    }}
-                    className={`rounded-lg py-2 ${
-                      authMode === 'login' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
-                    }`}
-                  >
+                {!allowRegistration && (
+                  <div className="rounded-xl border border-amber-400/40 bg-amber-500/12 px-3.5 py-2.5 text-xs text-amber-100">
+                    <div className="font-bold text-amber-300">🔒 {t('registrationDisabledNotice')}</div>
+                    <div className="mt-0.5 text-amber-100/85">{t('registrationDisabledSub')}</div>
+                  </div>
+                )}
+
+                {allowRegistration ? (
+                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setError(null);
+                      }}
+                      className={`rounded-lg py-2 ${
+                        authMode === 'login' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
+                      }`}
+                    >
+                      {t('authTabLogin')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('register');
+                        setError(null);
+                      }}
+                      className={`rounded-lg py-2 ${
+                        authMode === 'register' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
+                      }`}
+                    >
+                      {t('authTabRegister')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="font-display text-sm font-black text-white">
                     {t('authTabLogin')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('register');
-                      setError(null);
-                    }}
-                    className={`rounded-lg py-2 ${
-                      authMode === 'register' ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300'
-                    }`}
-                  >
-                    {t('authTabRegister')}
-                  </button>
-                </div>
+                  </div>
+                )}
 
                 <form onSubmit={handleAuthSubmit} className="space-y-3.5">
                   <div>

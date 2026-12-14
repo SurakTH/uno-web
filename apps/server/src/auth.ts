@@ -198,6 +198,10 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
 
   router.post('/register', authStrictLimiter, async (req: Request, res: Response) => {
     try {
+      if (!getEffectivePolicy().allowRegistration) {
+        res.status(403).json({ error: 'REGISTRATION_DISABLED' });
+        return;
+      }
       const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       if (!/^[a-zA-Z0-9_]{3,20}$/.test(rawUsername)) {

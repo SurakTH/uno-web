@@ -30,6 +30,7 @@ interface AuthModalProps {
   open: boolean;
   user: AuthUser | null;
   allowAvatarUpload?: boolean;
+  allowRegistration?: boolean;
   onClose: () => void;
   onUpdateProfile: (payload: {
     displayName?: string;
@@ -52,6 +53,7 @@ export function AuthModal({
   open,
   user,
   allowAvatarUpload = true,
+  allowRegistration = true,
   onClose,
   onUpdateProfile,
   onLogin,
@@ -99,6 +101,12 @@ export function AuthModal({
     }
   }, [user]);
 
+  useEffect(() => {
+    if (!allowRegistration && tab === 'register') {
+      setTab('login');
+    }
+  }, [allowRegistration, tab]);
+
   if (!open) return null;
 
   const mapError = (msg: string) => {
@@ -110,6 +118,7 @@ export function AuthModal({
     if (msg === 'AVATAR_UPLOAD_DISABLED') return t('avatarUploadDisabledNotice');
     if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
     if (msg === 'COSMETIC_LOCKED') return t('COSMETIC_LOCKED');
+    if (msg === 'REGISTRATION_DISABLED') return t('REGISTRATION_DISABLED');
     if (msg === 'RATE_LIMITED') return t('rateLimitedMsg');
     return t(msg);
   };
@@ -258,7 +267,11 @@ export function AuthModal({
 
         {/* Tabs — only shown for Guests so logged-in members never see Guest/Login tabs */}
         {!isMember && (
-          <div className="mb-5 grid grid-cols-3 rounded-xl border border-white/15 bg-black/45 p-1 text-sm font-bold">
+          <div
+            className={`mb-5 grid ${
+              allowRegistration ? 'grid-cols-3' : 'grid-cols-2'
+            } rounded-xl border border-white/15 bg-black/45 p-1 text-sm font-bold`}
+          >
             <button
               type="button"
               onClick={() => {
@@ -283,18 +296,27 @@ export function AuthModal({
             >
               {t('authTabLogin')}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('register');
-                setError(null);
-              }}
-              className={`rounded-lg py-1.5 transition-colors ${
-                tab === 'register' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
-              }`}
-            >
-              {t('authTabRegister')}
-            </button>
+            {allowRegistration && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('register');
+                  setError(null);
+                }}
+                className={`rounded-lg py-1.5 transition-colors ${
+                  tab === 'register' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
+                }`}
+              >
+                {t('authTabRegister')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {!isMember && !allowRegistration && (
+          <div className="mb-4 rounded-xl border border-amber-400/40 bg-amber-500/12 px-3.5 py-2.5 text-xs text-amber-100">
+            <div className="font-bold text-amber-300">🔒 {t('registrationDisabledNotice')}</div>
+            <div className="mt-0.5 text-amber-100/85">{t('registrationDisabledSub')}</div>
           </div>
         )}
 

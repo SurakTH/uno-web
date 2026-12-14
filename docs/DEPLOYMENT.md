@@ -37,6 +37,8 @@ Configure server behavior in `.env` (copied from `.env.example`):
 | `DISCONNECT_GRACE_MS` | `15000` | Wait time (ms) before bot takes over a disconnected seat |
 | `ALLOW_AVATAR_UPLOAD` | `true` | Allow new custom photo uploads (`false` preserves existing photos) |
 | `ALLOW_GUEST_PLAY` | `true` | Allow guest sessions (`false` requires member login) |
+| `ALLOW_REGISTRATION` | `true` | Allow new member account registrations (`false` returns `403 REGISTRATION_DISABLED`; existing members can still log in) |
+| `ALLOW_ADMIN_POLICY_EDIT` | `true` | Allow Admin Panel to edit `.env` policy overrides on the web (`false` locks Policy UI as read-only and strictly enforces `.env` values while keeping room management & announcements active) |
 | `MAX_PUBLIC_ROOMS` | `50` | Maximum concurrent public rooms |
 | `EMPTY_LOBBY_TTL_SECONDS` | `30` | Auto-delete empty lobbies after N seconds with 0 online humans |
 | `EMPTY_GAME_TTL_SECONDS` | `180` | Auto-delete empty active/finished games after N seconds with 0 online humans (hidden from public list immediately) |

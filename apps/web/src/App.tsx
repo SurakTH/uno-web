@@ -445,6 +445,7 @@ function UnoAppInner() {
             open={authOpen}
             user={user}
             allowAvatarUpload={serverConfig.allowAvatarUpload}
+            allowRegistration={serverConfig.allowRegistration}
             onClose={() => setAuthOpen(false)}
             onUpdateProfile={updateProfile}
             onLogin={login}

@@ -676,9 +676,17 @@ export const th = {
   INTERNAL_SERVER_ERROR: 'เซิร์ฟเวอร์ขัดข้องชั่วคราว กรุณาลองใหม่',
   adminAllowAvatarUpload: 'อนุญาตอัปโหลดรูปโปรไฟล์',
   adminAllowGuestPlay: 'อนุญาตให้ Guest เข้าเล่น',
+  adminAllowRegistration: 'เปิดรับสมัครสมาชิกใหม่',
   adminMaxPublicRooms: 'จำนวนห้องสาธารณะสูงสุด',
   adminEmptyLobbyTtl: 'เวลาปิดล็อบบี้ร้าง (วินาที)',
   adminEmptyGameTtl: 'เวลาปิดห้องเกมร้าง (วินาที)',
+  adminIdleRoomTtl: 'ปิดห้องไม่เคลื่อนไหว (วินาที)',
+  adminPolicyLockedTitle: 'โหมดอ่านอย่างเดียว — ล็อกด้วย .env',
+  adminPolicyLockedDesc: 'ตั้งค่า ALLOW_ADMIN_POLICY_EDIT=false อยู่ ระบบกำลังใช้ค่าจาก .env โดยตรง 100% (ยังจัดการห้องและส่งประกาศได้ตามปกติ)',
+  REGISTRATION_DISABLED: 'ระบบปิดรับสมัครสมาชิกใหม่ชั่วคราว (สมาชิกเดิมเข้าสู่ระบบได้ตามปกติ)',
+  ADMIN_POLICY_LOCKED: 'การแก้นโยบายผ่านหน้าเว็บถูกปิดไว้ใน .env (ALLOW_ADMIN_POLICY_EDIT=false)',
+  registrationDisabledNotice: 'ระบบปิดรับสมัครสมาชิกใหม่ชั่วคราว',
+  registrationDisabledSub: 'สมาชิกเดิมยังสามารถเข้าสู่ระบบได้ตามปกติ',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

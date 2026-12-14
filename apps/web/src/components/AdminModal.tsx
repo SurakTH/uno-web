@@ -30,20 +30,22 @@ interface AdminModalProps {
 interface AdminPolicyDraft {
   allowAvatarUpload: boolean;
   allowGuestPlay: boolean;
+  allowRegistration: boolean;
   maxPublicRooms: string;
   emptyLobbyTtlSeconds: string;
   emptyGameTtlSeconds: string;
-  idleRoomTtlSeconds: number;
+  idleRoomTtlSeconds: string;
 }
 
 function toPolicyDraft(p: AdminPolicy): AdminPolicyDraft {
   return {
     allowAvatarUpload: p.allowAvatarUpload,
     allowGuestPlay: p.allowGuestPlay,
+    allowRegistration: p.allowRegistration,
     maxPublicRooms: String(p.maxPublicRooms),
     emptyLobbyTtlSeconds: String(p.emptyLobbyTtlSeconds),
     emptyGameTtlSeconds: String(p.emptyGameTtlSeconds),
-    idleRoomTtlSeconds: p.idleRoomTtlSeconds,
+    idleRoomTtlSeconds: String(p.idleRoomTtlSeconds),
   };
 }
 
@@ -136,18 +138,21 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
     }
   };
 
+  const policyLocked = data?.allowAdminPolicyEdit === false;
+
   const handleSavePolicy = async () => {
-    if (!policyDraft) return;
+    if (!policyDraft || policyLocked) return;
     setBusy(true);
     setError(null);
     try {
       await adminApi.updatePolicy({
         allowAvatarUpload: policyDraft.allowAvatarUpload,
         allowGuestPlay: policyDraft.allowGuestPlay,
+        allowRegistration: policyDraft.allowRegistration,
         maxPublicRooms: Math.max(1, Math.min(500, Number.parseInt(policyDraft.maxPublicRooms, 10) || 50)),
         emptyLobbyTtlSeconds: Math.max(5, Math.min(3600, Number.parseInt(policyDraft.emptyLobbyTtlSeconds, 10) || 30)),
         emptyGameTtlSeconds: Math.max(10, Math.min(7200, Number.parseInt(policyDraft.emptyGameTtlSeconds, 10) || 180)),
-        idleRoomTtlSeconds: policyDraft.idleRoomTtlSeconds,
+        idleRoomTtlSeconds: Math.max(60, Math.min(86400, Number.parseInt(policyDraft.idleRoomTtlSeconds, 10) || 1800)),
       });
       showNotice(t('adminPolicySaved'));
       onPolicyChanged?.();
@@ -160,6 +165,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
   };
 
   const handleResetPolicy = async () => {
+    if (policyLocked) return;
     setBusy(true);
     setError(null);
     try {
@@ -386,32 +392,71 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
 
           {tab === 'policy' && policyDraft && (
             <div className="space-y-3">
-              <label className="flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5">
+              {policyLocked && (
+                <div className="rounded-2xl border border-amber-400/50 bg-amber-500/15 px-4 py-3 text-xs text-amber-100">
+                  <div className="flex items-center gap-2 font-display text-sm font-black text-amber-300">
+                    <Lock className="h-4 w-4 shrink-0" />
+                    <span>{t('adminPolicyLockedTitle')}</span>
+                  </div>
+                  <p className="mt-1 leading-relaxed text-amber-100/90">
+                    {t('adminPolicyLockedDesc')}
+                  </p>
+                </div>
+              )}
+
+              <label
+                className={`flex min-h-[48px] items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5 ${
+                  policyLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                }`}
+              >
                 <span className="text-sm font-bold text-white">{t('adminAllowAvatarUpload')}</span>
                 <input
                   type="checkbox"
+                  disabled={policyLocked || busy}
                   checked={policyDraft.allowAvatarUpload}
                   onChange={(e) =>
                     setPolicyDraft({ ...policyDraft, allowAvatarUpload: e.target.checked })
                   }
-                  className="h-5 w-5 accent-[#ffbe3d]"
+                  className="h-5 w-5 accent-[#ffbe3d] disabled:cursor-not-allowed"
                 />
               </label>
 
-              <label className="flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5">
+              <label
+                className={`flex min-h-[48px] items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5 ${
+                  policyLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                }`}
+              >
                 <span className="text-sm font-bold text-white">{t('adminAllowGuestPlay')}</span>
                 <input
                   type="checkbox"
+                  disabled={policyLocked || busy}
                   checked={policyDraft.allowGuestPlay}
                   onChange={(e) =>
                     setPolicyDraft({ ...policyDraft, allowGuestPlay: e.target.checked })
                   }
-                  className="h-5 w-5 accent-[#ffbe3d]"
+                  className="h-5 w-5 accent-[#ffbe3d] disabled:cursor-not-allowed"
                 />
               </label>
 
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
+              <label
+                className={`flex min-h-[48px] items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5 ${
+                  policyLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                }`}
+              >
+                <span className="text-sm font-bold text-white">{t('adminAllowRegistration')}</span>
+                <input
+                  type="checkbox"
+                  disabled={policyLocked || busy}
+                  checked={policyDraft.allowRegistration}
+                  onChange={(e) =>
+                    setPolicyDraft({ ...policyDraft, allowRegistration: e.target.checked })
+                  }
+                  className="h-5 w-5 accent-[#ffbe3d] disabled:cursor-not-allowed"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className={`rounded-2xl border border-white/15 bg-white/5 p-3 ${policyLocked ? 'opacity-60' : ''}`}>
                   <label className="block text-[11px] font-bold text-slate-300">
                     {t('adminMaxPublicRooms')}
                   </label>
@@ -419,6 +464,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                     type="number"
                     min={1}
                     max={500}
+                    disabled={policyLocked || busy}
                     value={policyDraft.maxPublicRooms}
                     onChange={(e) =>
                       setPolicyDraft({
@@ -426,10 +472,10 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                         maxPublicRooms: e.target.value,
                       })
                     }
-                    className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
+                    className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] disabled:cursor-not-allowed sm:text-sm"
                   />
                 </div>
-                <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
+                <div className={`rounded-2xl border border-white/15 bg-white/5 p-3 ${policyLocked ? 'opacity-60' : ''}`}>
                   <label className="block text-[11px] font-bold text-slate-300">
                     {t('adminEmptyLobbyTtl')}
                   </label>
@@ -437,6 +483,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                     type="number"
                     min={5}
                     max={3600}
+                    disabled={policyLocked || busy}
                     value={policyDraft.emptyLobbyTtlSeconds}
                     onChange={(e) =>
                       setPolicyDraft({
@@ -444,10 +491,10 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                         emptyLobbyTtlSeconds: e.target.value,
                       })
                     }
-                    className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
+                    className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] disabled:cursor-not-allowed sm:text-sm"
                   />
                 </div>
-                <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
+                <div className={`rounded-2xl border border-white/15 bg-white/5 p-3 ${policyLocked ? 'opacity-60' : ''}`}>
                   <label className="block text-[11px] font-bold text-slate-300">
                     {t('adminEmptyGameTtl')}
                   </label>
@@ -455,6 +502,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                     type="number"
                     min={10}
                     max={7200}
+                    disabled={policyLocked || busy}
                     value={policyDraft.emptyGameTtlSeconds}
                     onChange={(e) =>
                       setPolicyDraft({
@@ -462,30 +510,51 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                         emptyGameTtlSeconds: e.target.value,
                       })
                     }
-                    className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
+                    className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] disabled:cursor-not-allowed sm:text-sm"
+                  />
+                </div>
+                <div className={`rounded-2xl border border-white/15 bg-white/5 p-3 ${policyLocked ? 'opacity-60' : ''}`}>
+                  <label className="block text-[11px] font-bold text-slate-300">
+                    {t('adminIdleRoomTtl')}
+                  </label>
+                  <input
+                    type="number"
+                    min={60}
+                    max={86400}
+                    disabled={policyLocked || busy}
+                    value={policyDraft.idleRoomTtlSeconds}
+                    onChange={(e) =>
+                      setPolicyDraft({
+                        ...policyDraft,
+                        idleRoomTtlSeconds: e.target.value,
+                      })
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] disabled:cursor-not-allowed sm:text-sm"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 pt-2 sm:flex-row">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleSavePolicy()}
-                  className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] font-display text-sm font-black text-[#0b0d12] shadow-lg disabled:opacity-50"
-                >
-                  <span>{t('adminSavePolicyBtn')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleResetPolicy()}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/10 px-4 text-xs font-bold text-white hover:border-[#ffbe3d] disabled:opacity-50"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{t('adminResetPolicyBtn')}</span>
-                </button>
-              </div>
+              {!policyLocked && (
+                <div className="flex flex-col gap-2 pt-2 sm:flex-row">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSavePolicy()}
+                    className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] font-display text-sm font-black text-[#0b0d12] shadow-lg disabled:opacity-50"
+                  >
+                    <span>{t('adminSavePolicyBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleResetPolicy()}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/10 px-4 text-xs font-bold text-white hover:border-[#ffbe3d] disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{t('adminResetPolicyBtn')}</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

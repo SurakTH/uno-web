@@ -1,6 +1,7 @@
 export interface ServerPolicyOverride {
   allowAvatarUpload?: boolean;
   allowGuestPlay?: boolean;
+  allowRegistration?: boolean;
   maxPublicRooms?: number;
   emptyLobbyTtlSeconds?: number;
   emptyGameTtlSeconds?: number;
@@ -43,6 +44,8 @@ export const config = {
     .filter(Boolean),
   allowAvatarUpload: (process.env.ALLOW_AVATAR_UPLOAD ?? 'true').toLowerCase() !== 'false',
   allowGuestPlay: (process.env.ALLOW_GUEST_PLAY ?? 'true').toLowerCase() !== 'false',
+  allowRegistration: (process.env.ALLOW_REGISTRATION ?? 'true').toLowerCase() !== 'false',
+  allowAdminPolicyEdit: (process.env.ALLOW_ADMIN_POLICY_EDIT ?? 'true').toLowerCase() !== 'false',
   maxPublicRooms: Math.max(1, Number.parseInt(process.env.MAX_PUBLIC_ROOMS ?? '50', 10) || 50),
   emptyLobbyTtlSeconds: Math.max(
     5,
@@ -76,9 +79,22 @@ export function setRuntimePolicyCache(next: ServerPolicyOverride): void {
 }
 
 export function getEffectivePolicy() {
+  if (!config.allowAdminPolicyEdit) {
+    return {
+      allowAvatarUpload: config.allowAvatarUpload,
+      allowGuestPlay: config.allowGuestPlay,
+      allowRegistration: config.allowRegistration,
+      maxPublicRooms: config.maxPublicRooms,
+      emptyLobbyTtlSeconds: config.emptyLobbyTtlSeconds,
+      emptyGameTtlSeconds: config.emptyGameTtlSeconds,
+      idleRoomTtlSeconds: config.idleRoomTtlSeconds,
+      announcement: policyOverrideCache.announcement ?? null,
+    };
+  }
   return {
     allowAvatarUpload: policyOverrideCache.allowAvatarUpload ?? config.allowAvatarUpload,
     allowGuestPlay: policyOverrideCache.allowGuestPlay ?? config.allowGuestPlay,
+    allowRegistration: policyOverrideCache.allowRegistration ?? config.allowRegistration,
     maxPublicRooms: Math.max(1, policyOverrideCache.maxPublicRooms ?? config.maxPublicRooms),
     emptyLobbyTtlSeconds: Math.max(
       5,

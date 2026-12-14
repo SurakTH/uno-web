@@ -7,17 +7,17 @@ All authenticated routes accept `Authorization: Bearer <token>`.
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Returns `{ status: "ok", redis: "ok" }` or `503` |
-| `GET` | `/api/config` | Public | Returns effective server policy (`allowAvatarUpload`, `allowGuestPlay`, `maxPublicRooms`, `announcement`) |
+| `GET` | `/api/config` | Public | Returns effective server policy (`allowAvatarUpload`, `allowGuestPlay`, `allowRegistration`, `maxPublicRooms`, `announcement`) |
 | `GET` | `/api/version` | Public | Returns current server boot version (`{ version }`) for live update detection |
 | `GET` | `/api/rooms` | Public / Admin | Lists active public rooms (`PublicRoomSummary[]` with `onlineCount`, `updatedAt`); hides 0-online rooms unless Admin |
-| `GET` | `/api/admin/overview` | Admin Bearer | Returns `uptimeSec`, `onlineSockets`, `redisOk`, `version`, `policy`, `envDefaults`, and ALL rooms (public + private) |
-| `PATCH` | `/api/admin/policy` | Admin Bearer | Updates runtime policy & global `announcement` in Redis immediately |
-| `POST` | `/api/admin/policy/reset` | Admin Bearer | Resets runtime policy overrides back to `.env` defaults |
+| `GET` | `/api/admin/overview` | Admin Bearer | Returns `uptimeSec`, `onlineSockets`, `redisOk`, `version`, `allowAdminPolicyEdit`, `policy`, `envDefaults`, and ALL rooms (public + private) |
+| `PATCH` | `/api/admin/policy` | Admin Bearer | Updates runtime policy & global `announcement` in Redis immediately; policy fields return `403 ADMIN_POLICY_LOCKED` when `ALLOW_ADMIN_POLICY_EDIT=false` (`announcement` still works) |
+| `POST` | `/api/admin/policy/reset` | Admin Bearer | Resets runtime policy overrides back to `.env` defaults (`403 ADMIN_POLICY_LOCKED` when `ALLOW_ADMIN_POLICY_EDIT=false`) |
 | `DELETE` | `/api/admin/rooms/:code` | Admin Bearer | Force-close any room (`ADMIN_CLOSED`), requires username in `ADMIN_USERNAMES` |
 | `POST` | `/api/admin/rooms/cleanup` | Admin Bearer | Immediately sweep all empty (0-online) rooms from memory & Redis |
 | `GET` | `/api/leaderboard` | Public | Top 10 registered players by wins |
-| `POST` | `/api/auth/guest` | Public | Creates a **7d sliding** guest session `{ token, user, activeRoomCode }` |
-| `POST` | `/api/auth/register` | Public | Registers a member account (30d sliding session); accepts optional `avatar` and `cardBack` |
+| `POST` | `/api/auth/guest` | Public | Creates a **7d sliding** guest session `{ token, user, activeRoomCode }` (`403 GUEST_DISABLED` when disabled) |
+| `POST` | `/api/auth/register` | Public | Registers a member account (30d sliding session); accepts optional `avatar` and `cardBack` (`403 REGISTRATION_DISABLED` when disabled) |
 | `POST` | `/api/auth/login` | Public | Authenticates member and returns `activeRoomCode` if currently seated |
 | `GET` | `/api/auth/me` | Bearer | Returns current `user` (with `xp`, `level`, `dailyQuests`, `achievements`, `avatarFrame`, `isAdmin`) and `activeRoomCode` |
 | `PATCH` | `/api/auth/profile` | Bearer | Updates `displayName`, `avatar`, `avatarFrame` (members), and `cardBack`; preserves `stats` & `isAdmin` and syncs live to active room |

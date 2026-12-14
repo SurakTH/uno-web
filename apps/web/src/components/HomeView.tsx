@@ -776,6 +776,7 @@ export function HomeView({
               user={user}
               allowAvatarUpload={serverConfig.allowAvatarUpload}
               allowGuestPlay={serverConfig.allowGuestPlay}
+              allowRegistration={serverConfig.allowRegistration}
               onUpdateProfile={onUpdateProfile}
               onLogin={onLogin}
               onRegister={onRegister}

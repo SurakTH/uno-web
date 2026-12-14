@@ -6,6 +6,7 @@ import { disconnectSocket } from '../lib/socket.ts';
 const DEFAULT_CONFIG: ServerPublicConfig = {
   allowAvatarUpload: true,
   allowGuestPlay: true,
+  allowRegistration: true,
   maxPublicRooms: 50,
 };
 

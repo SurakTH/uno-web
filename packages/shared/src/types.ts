@@ -30,6 +30,7 @@ export type AvatarFrameId = 'none' | 'emerald' | 'gold' | 'neon' | 'flame' | 'co
 export interface ServerPublicConfig {
   allowAvatarUpload: boolean;
   allowGuestPlay: boolean;
+  allowRegistration: boolean;
   maxPublicRooms: number;
   announcement?: string | null;
 }

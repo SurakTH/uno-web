@@ -42,6 +42,7 @@ const KEYS = {
 export interface ServerPolicyOverride {
   allowAvatarUpload?: boolean;
   allowGuestPlay?: boolean;
+  allowRegistration?: boolean;
   maxPublicRooms?: number;
   emptyLobbyTtlSeconds?: number;
   emptyGameTtlSeconds?: number;

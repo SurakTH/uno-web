@@ -106,6 +106,7 @@ app.get('/api/config', (_req, res) => {
   res.json({
     allowAvatarUpload: pol.allowAvatarUpload,
     allowGuestPlay: pol.allowGuestPlay,
+    allowRegistration: pol.allowRegistration,
     maxPublicRooms: pol.maxPublicRooms,
     announcement: pol.announcement,
   });
@@ -177,10 +178,12 @@ app.get('/api/admin/overview', async (req, res) => {
       ...overview,
       redisOk,
       version: SERVER_BOOT_VERSION,
+      allowAdminPolicyEdit: config.allowAdminPolicyEdit,
       policy: getEffectivePolicy(),
       envDefaults: {
         allowAvatarUpload: config.allowAvatarUpload,
         allowGuestPlay: config.allowGuestPlay,
+        allowRegistration: config.allowRegistration,
         maxPublicRooms: config.maxPublicRooms,
         emptyLobbyTtlSeconds: config.emptyLobbyTtlSeconds,
         emptyGameTtlSeconds: config.emptyGameTtlSeconds,
@@ -193,16 +196,36 @@ app.get('/api/admin/overview', async (req, res) => {
   }
 });
 
+const POLICY_EDIT_KEYS = [
+  'allowAvatarUpload',
+  'allowGuestPlay',
+  'allowRegistration',
+  'maxPublicRooms',
+  'emptyLobbyTtlSeconds',
+  'emptyGameTtlSeconds',
+  'idleRoomTtlSeconds',
+] as const;
+
 app.patch('/api/admin/policy', async (req, res) => {
   try {
     if (!(await requireAdmin(req, res))) return;
-    const body = req.body ?? {};
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const wantsPolicyEdit = POLICY_EDIT_KEYS.some(
+      (k) => Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined,
+    );
+    if (wantsPolicyEdit && !config.allowAdminPolicyEdit) {
+      res.status(403).json({ error: 'ADMIN_POLICY_LOCKED' });
+      return;
+    }
     const patch: Partial<ServerPolicyOverride> = {};
     if (typeof body.allowAvatarUpload === 'boolean') {
       patch.allowAvatarUpload = body.allowAvatarUpload;
     }
     if (typeof body.allowGuestPlay === 'boolean') {
       patch.allowGuestPlay = body.allowGuestPlay;
+    }
+    if (typeof body.allowRegistration === 'boolean') {
+      patch.allowRegistration = body.allowRegistration;
     }
     if (typeof body.maxPublicRooms === 'number' && Number.isFinite(body.maxPublicRooms)) {
       patch.maxPublicRooms = Math.max(1, Math.min(500, Math.round(body.maxPublicRooms)));
@@ -229,6 +252,7 @@ app.patch('/api/admin/policy', async (req, res) => {
     io.emit('server:config', {
       allowAvatarUpload: policy.allowAvatarUpload,
       allowGuestPlay: policy.allowGuestPlay,
+      allowRegistration: policy.allowRegistration,
       maxPublicRooms: policy.maxPublicRooms,
       announcement: policy.announcement,
     });
@@ -242,6 +266,10 @@ app.patch('/api/admin/policy', async (req, res) => {
 app.post('/api/admin/policy/reset', async (req, res) => {
   try {
     if (!(await requireAdmin(req, res))) return;
+    if (!config.allowAdminPolicyEdit) {
+      res.status(403).json({ error: 'ADMIN_POLICY_LOCKED' });
+      return;
+    }
     await resetServerPolicyOverride();
     setRuntimePolicyCache({});
     const policy = getEffectivePolicy();
@@ -249,6 +277,7 @@ app.post('/api/admin/policy/reset', async (req, res) => {
     io.emit('server:config', {
       allowAvatarUpload: policy.allowAvatarUpload,
       allowGuestPlay: policy.allowGuestPlay,
+      allowRegistration: policy.allowRegistration,
       maxPublicRooms: policy.maxPublicRooms,
       announcement: policy.announcement,
     });

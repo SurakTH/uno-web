@@ -115,6 +115,7 @@ export interface AdminRoomSummary {
 export interface AdminPolicy {
   allowAvatarUpload: boolean;
   allowGuestPlay: boolean;
+  allowRegistration: boolean;
   maxPublicRooms: number;
   emptyLobbyTtlSeconds: number;
   emptyGameTtlSeconds: number;
@@ -130,6 +131,7 @@ export interface AdminOverviewResponse {
   privateRooms: number;
   redisOk: boolean;
   version: string;
+  allowAdminPolicyEdit: boolean;
   policy: AdminPolicy;
   rooms: AdminRoomSummary[];
 }
