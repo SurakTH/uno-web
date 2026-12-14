@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -108,6 +108,16 @@ export function HomeView({
     return t('activeHoursAgo', { hrs });
   };
 
+  const adminTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (adminTimerRef.current !== null) {
+        clearTimeout(adminTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleAdminClose = async (code: string) => {
     setError(null);
     setBusy(true);
@@ -127,7 +137,11 @@ export function HomeView({
     try {
       const res = await roomsApi.adminCleanup();
       setAdminNotice(t('adminCleanedNotice', { count: res.removedCount }));
-      setTimeout(() => setAdminNotice(null), 3000);
+      if (adminTimerRef.current !== null) clearTimeout(adminTimerRef.current);
+      adminTimerRef.current = window.setTimeout(() => {
+        adminTimerRef.current = null;
+        setAdminNotice(null);
+      }, 3000);
       await fetchRoomsAndBoard();
     } catch (err) {
       setError(t((err as Error).message));
@@ -317,7 +331,7 @@ export function HomeView({
             <button
               type="button"
               disabled={!connected || busy}
-              onClick={() => void onJoinRoom(activeRoomCode)}
+              onClick={() => void attemptJoin(activeRoomCode)}
               className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 py-2 font-display text-xs font-black text-[#0b0d12] shadow transition-transform hover:scale-105 disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -382,7 +396,7 @@ export function HomeView({
                 <div>
                   <button
                     type="button"
-                    disabled={!connected || busy}
+                    disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
                     onClick={handleQuickPlay}
                     className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] py-3.5 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-50"
                   >
@@ -436,7 +450,7 @@ export function HomeView({
 
                 <button
                   type="button"
-                  disabled={!connected || busy}
+                  disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
                   onClick={handleCreate}
                   className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-50"
                 >
@@ -464,7 +478,7 @@ export function HomeView({
                     />
                     <button
                       type="submit"
-                      disabled={!connected || busy || !joinCode.trim()}
+                      disabled={busy || !joinCode.trim() || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
                       className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] py-3 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-40"
                     >
                       <span>{t('joinRoomBtn')}</span>
@@ -638,7 +652,7 @@ export function HomeView({
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={!connected || busy}
+                          disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
                           onClick={() => void attemptJoin(r.code, undefined, r.hasPassword)}
                           className={`flex shrink-0 items-center gap-1 rounded-xl border border-white/80 px-3.5 py-2 font-display text-xs font-black shadow transition-transform hover:scale-105 disabled:opacity-40 ${
                             isLobby

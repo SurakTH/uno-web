@@ -25,7 +25,9 @@ export function MatchReplayChart({
   timelineEvents = [],
 }: MatchReplayChartProps) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<'chart' | 'timeline'>('chart');
+  const [tab, setTab] = useState<'chart' | 'timeline'>(() =>
+    handHistory.length >= 2 ? 'chart' : 'timeline',
+  );
 
   if (handHistory.length < 2 && timelineEvents.length === 0) return null;
 

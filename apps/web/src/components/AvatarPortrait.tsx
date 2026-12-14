@@ -81,7 +81,6 @@ function renderPortraitSvg(avatar: string) {
         </svg>
       );
     case '👾':
-    case '🐸':
       // Happy Cyclops / Arcade Monster (Jude vibe)
       return (
         <svg viewBox="0 0 64 64" className="h-full w-full">
@@ -98,19 +97,74 @@ function renderPortraitSvg(avatar: string) {
           <rect x="34" y="43" width="4" height="4" rx="1" fill="#ffffff" />
         </svg>
       );
+    case '🐸':
+      // Cute Green Frog with dual top eyes & rosy cheeks
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full">
+          <rect width="64" height="64" fill="#bbf7d0" />
+          <circle cx="21" cy="20" r="8" fill="#16a34a" />
+          <circle cx="43" cy="20" r="8" fill="#16a34a" />
+          <circle cx="21" cy="20" r="5" fill="#ffffff" />
+          <circle cx="43" cy="20" r="5" fill="#ffffff" />
+          <circle cx="22" cy="20" r="2.6" fill="#09090b" />
+          <circle cx="42" cy="20" r="2.6" fill="#09090b" />
+          <ellipse cx="32" cy="38" rx="21" ry="16" fill="#22c55e" />
+          <ellipse cx="32" cy="43" rx="14" ry="9" fill="#dcfce7" />
+          <circle cx="18" cy="37" r="3.5" fill="#fb7185" opacity="0.7" />
+          <circle cx="46" cy="37" r="3.5" fill="#fb7185" opacity="0.7" />
+          <path d="M22 41 Q32 48 42 41" fill="none" stroke="#14532d" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+      );
+    case '🐙':
+      // Cute Purple Octopus with curled tentacles
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full">
+          <rect width="64" height="64" fill="#e0e7ff" />
+          <circle cx="32" cy="28" r="18" fill="#a855f7" />
+          <path d="M16 41 Q14 54 20 54 Q23 54 24 44" fill="#9333ea" />
+          <path d="M24 43 Q25 56 30 56 Q33 56 33 44" fill="#a855f7" />
+          <path d="M32 44 Q33 56 38 56 Q41 56 41 43" fill="#9333ea" />
+          <path d="M40 42 Q43 54 48 52 Q50 50 47 40" fill="#a855f7" />
+          <circle cx="25" cy="27" r="4" fill="#ffffff" />
+          <circle cx="39" cy="27" r="4" fill="#ffffff" />
+          <circle cx="26" cy="27" r="2" fill="#09090b" />
+          <circle cx="38" cy="27" r="2" fill="#09090b" />
+          <circle cx="20" cy="33" r="2.8" fill="#f472b6" opacity="0.7" />
+          <circle cx="44" cy="33" r="2.8" fill="#f472b6" opacity="0.7" />
+          <path d="M28 35 Q32 39 36 35" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
     case '🐯':
-    case '🦁':
+      // Striped Orange Tiger
       return (
         <svg viewBox="0 0 64 64" className="h-full w-full">
           <rect width="64" height="64" fill="#fed7aa" />
           <circle cx="15" cy="18" r="7" fill="#ea580c" />
           <circle cx="49" cy="18" r="7" fill="#ea580c" />
           <circle cx="32" cy="36" r="20" fill="#f97316" />
+          <path d="M26 17 L32 23 L38 17" fill="none" stroke="#18181b" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M15 32 L21 34 M15 38 L21 38 M49 32 L43 34 M49 38 L43 38" stroke="#18181b" strokeWidth="2.2" strokeLinecap="round" />
           <ellipse cx="32" cy="43" rx="11" ry="9" fill="#ffedd5" />
           <circle cx="24" cy="32" r="3" fill="#18181b" />
           <circle cx="40" cy="32" r="3" fill="#18181b" />
           <polygon points="32,38 28,42 36,42" fill="#18181b" />
           <path d="M27 46 Q32 50 37 46" fill="none" stroke="#18181b" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+      );
+    case '🦁':
+      // Golden Lion with Fluffy Mane
+      return (
+        <svg viewBox="0 0 64 64" className="h-full w-full">
+          <rect width="64" height="64" fill="#fef3c7" />
+          <circle cx="32" cy="34" r="24" fill="#b45309" />
+          <circle cx="16" cy="20" r="6" fill="#d97706" />
+          <circle cx="48" cy="20" r="6" fill="#d97706" />
+          <circle cx="32" cy="35" r="17" fill="#fbbf24" />
+          <ellipse cx="32" cy="41" rx="9" ry="7" fill="#fef3c7" />
+          <circle cx="25" cy="32" r="2.8" fill="#18181b" />
+          <circle cx="39" cy="32" r="2.8" fill="#18181b" />
+          <polygon points="32,37 28.5,41 35.5,41" fill="#92400e" />
+          <path d="M28 44 Q32 48 36 44" fill="none" stroke="#78350f" strokeWidth="2.2" strokeLinecap="round" />
         </svg>
       );
     case '🤖':

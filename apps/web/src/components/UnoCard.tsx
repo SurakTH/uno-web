@@ -133,7 +133,6 @@ function pipLabel(value: Card['value']): string {
       return '+5';
     case 'wild6':
       return '+6';
-      return '+6';
     case 'wild10':
       return '+10';
     case 'wild_target4':
@@ -308,30 +307,38 @@ export function UnoCard({
 
   if (faceDown || !card) {
     const skin = BACK_SKINS[cardBack] ?? BACK_SKINS.classic;
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={!onClick || disabled}
-        className={`relative flex select-none items-center justify-center overflow-hidden border-[3px] border-white transition-transform duration-150 ${skin.shell} ${sizeCls} ${stackShadow} ${
-          onClick && !disabled
-            ? 'cursor-pointer hover:-translate-y-1.5 hover:ring-2 hover:ring-[#ffbe3d]'
-            : 'cursor-default'
-        } ${className}`}
-      >
-        <div className={`flex h-[68%] w-[86%] -rotate-[22deg] items-center justify-center rounded-[50%] shadow-inner ${skin.oval}`}>
-          <span
-            className={`uno-back-logo font-display font-black tracking-tight ${skin.text} ${
-              size === 'xs'
-                ? 'text-[9px] sm:text-[10px]'
-                : size === 'sm'
-                  ? 'text-sm'
-                  : 'text-lg sm:text-2xl'
-            }`}
-          >
-            UNO
-          </span>
+    const inner = (
+      <div className={`flex h-[68%] w-[86%] -rotate-[22deg] items-center justify-center rounded-[50%] shadow-inner ${skin.oval}`}>
+        <span
+          className={`uno-back-logo font-display font-black tracking-tight ${skin.text} ${
+            size === 'xs'
+              ? 'text-[9px] sm:text-[10px]'
+              : size === 'sm'
+                ? 'text-sm'
+                : 'text-lg sm:text-2xl'
+          }`}
+        >
+          UNO
+        </span>
+      </div>
+    );
+    const sharedCls = `relative flex select-none items-center justify-center overflow-hidden border-[3px] border-white transition-transform duration-150 ${skin.shell} ${sizeCls} ${stackShadow} ${
+      onClick && !disabled
+        ? 'cursor-pointer hover:-translate-y-1.5 hover:ring-2 hover:ring-[#ffbe3d]'
+        : 'cursor-default'
+    } ${className}`;
+
+    if (!onClick) {
+      return (
+        <div aria-hidden="true" className={sharedCls}>
+          {inner}
         </div>
+      );
+    }
+
+    return (
+      <button type="button" onClick={onClick} disabled={disabled} className={sharedCls}>
+        {inner}
       </button>
     );
   }

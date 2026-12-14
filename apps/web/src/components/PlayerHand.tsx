@@ -53,10 +53,18 @@ const VALUE_ORDER: Record<string, number> = {
   '8': 8,
   '9': 9,
   skip: 10,
-  reverse: 11,
-  draw2: 12,
-  wild: 13,
-  wild4: 14,
+  skip_all: 11,
+  reverse: 12,
+  flip: 13,
+  draw2: 14,
+  draw5: 15,
+  discard_all: 16,
+  wild: 17,
+  wild4: 18,
+  wild5: 19,
+  wild6: 20,
+  wild10: 21,
+  wild_target4: 22,
 };
 
 function isNum(card: Card): boolean {
@@ -184,7 +192,10 @@ export function PlayerHand({
       pendingDraw === 0 &&
       isNum(card)
     ) {
-      const sameNumCount = hand.filter((c) => c.value === card.value).length;
+      if (bannedColor && card.color === bannedColor) return;
+      const sameNumCount = hand.filter(
+        (c) => c.value === card.value && (!bannedColor || c.color !== bannedColor),
+      ).length;
 
       if (selectedIds.length > 0) {
         if (card.value !== comboValue) return;
@@ -449,14 +460,17 @@ export function PlayerHand({
         )}
 
         {/* Swipeable Mobile / Curved Desktop Interactive Card Fan */}
-        <div className="no-scrollbar flex w-full flex-1 touch-pan-x items-end justify-start overflow-x-auto px-5 pt-11 pb-2.5 scroll-px-5 sm:justify-center sm:overflow-visible sm:px-3 sm:pt-9 sm:pb-2">
+        <div className="no-scrollbar flex w-full flex-1 touch-pan-x items-end justify-start overflow-x-auto px-5 pt-14 pb-2.5 scroll-px-5 sm:justify-center sm:overflow-visible sm:px-3 sm:pt-9 sm:pb-2">
           <div className="mx-auto flex items-end">
             {displayedHand.map((card, idx) => {
               const selectedOrder = selectedIds.indexOf(card.id);
               const isSelected = selectedOrder !== -1;
               const isPeeked = !isSelected && peekedCardId === card.id;
               const isComboMatch =
-                selectedIds.length > 0 && card.value === comboValue && isNum(card);
+                selectedIds.length > 0 &&
+                card.value === comboValue &&
+                isNum(card) &&
+                (!bannedColor || card.color !== bannedColor);
               const isJumpIn = !isMyTurn && jumpInSet.has(card.id);
               const playable =
                 (isMyTurn && (selectedIds.length > 0 ? isComboMatch : playableSet.has(card.id))) ||
@@ -492,7 +506,9 @@ export function PlayerHand({
                         ? 'animate-card-enter'
                         : ''
                   }`}
-                  onClick={() => triggerHaptic('tap')}
+                  onClick={() => {
+                    if (canTap) triggerHaptic('tap');
+                  }}
                   style={
                     {
                       zIndex: isSelected ? 45 : isPeeked ? 48 : playable ? 20 + idx : idx + 1,

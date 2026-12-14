@@ -9,6 +9,7 @@ export type SeatDirection = 'bottom' | 'top' | 'left' | 'right';
 
 interface ArenaCenterProps {
   game: SanitizedGameState;
+  roundNumber?: number;
   darkSide?: boolean;
   canDraw: boolean;
   drawPromptActive: boolean;
@@ -144,6 +145,7 @@ const DRAW_FLY_ANIM: Record<SeatDirection, string> = {
 
 export function ArenaCenter({
   game,
+  roundNumber = 1,
   darkSide = false,
   canDraw,
   drawPromptActive,
@@ -173,6 +175,13 @@ export function ArenaCenter({
     }
     prevReshuffleRef.current = seq;
   }, [game.reshuffleSeq]);
+
+  // Reset trail when starting a new round
+  useEffect(() => {
+    setTrail(game.topCard ? [game.topCard] : []);
+    prevTopIdRef.current = game.topCard?.id ?? null;
+    setShowHistory(false);
+  }, [roundNumber]);
 
   // Track multi-card organic discard trail & trigger shockwave on card change
   useEffect(() => {
@@ -443,18 +452,25 @@ export function ArenaCenter({
               </button>
 
               {showHistory && (
-                <div className="absolute top-7 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-2 shadow-2xl backdrop-blur-xl">
-                  {game.recentDiscards.map((c, i) => (
-                    <div
-                      key={`${c.id}_${i}`}
-                      className={`shrink-0 ${
-                        i === game.recentDiscards.length - 1 ? 'ring-2 ring-[#ffbe3d] rounded-md' : 'opacity-80'
-                      }`}
-                    >
-                      <UnoCard card={c} size="xs" darkSide={darkSide} />
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setShowHistory(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="fixed top-1/2 left-1/2 z-50 flex max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-2.5 shadow-2xl backdrop-blur-xl">
+                    {game.recentDiscards.map((c, i) => (
+                      <div
+                        key={`${c.id}_${i}`}
+                        className={`shrink-0 ${
+                          i === game.recentDiscards.length - 1 ? 'rounded-md ring-2 ring-[#ffbe3d]' : 'opacity-80'
+                        }`}
+                      >
+                        <UnoCard card={c} size="xs" darkSide={darkSide} />
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}

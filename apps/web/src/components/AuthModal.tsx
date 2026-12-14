@@ -111,7 +111,7 @@ export function AuthModal({
     if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
     if (msg === 'COSMETIC_LOCKED') return t('COSMETIC_LOCKED');
     if (msg === 'RATE_LIMITED') return t('rateLimitedMsg');
-    return msg;
+    return t(msg);
   };
 
   const handleProfileSave = async (e: React.FormEvent) => {
@@ -473,13 +473,20 @@ export function AuthModal({
             {user && !user.isGuest && (
               <button
                 type="button"
+                disabled={busy}
                 onClick={async () => {
                   setBusy(true);
-                  await onLogout();
-                  setBusy(false);
-                  onClose();
+                  setError(null);
+                  try {
+                    await onLogout();
+                    onClose();
+                  } catch (err) {
+                    setError(mapError((err as Error).message));
+                  } finally {
+                    setBusy(false);
+                  }
                 }}
-                className="w-full rounded-xl border border-white/20 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5 hover:text-white"
+                className="w-full rounded-xl border border-white/20 py-2 text-sm font-semibold text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-50"
               >
                 {t('logoutBtn')}
               </button>

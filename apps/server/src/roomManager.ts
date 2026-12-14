@@ -43,7 +43,7 @@ import type {
   TauntBurst,
 } from '@uno/shared';
 import { config, getEffectivePolicy } from './config.js';
-import { maybeEmitBotBanter } from './botBanter.js';
+import { clearRoomBanterCooldowns, maybeEmitBotBanter } from './botBanter.js';
 import {
   addPublicRoom,
   appendMatchHistory,
@@ -152,8 +152,18 @@ export class RoomManager {
   private lastTauntAt = new Map<string, number>(); // socketId -> ms
   private lastSoundboardAt = new Map<string, number>(); // socketId -> ms
   private lastNudgeAt = new Map<string, number>(); // "${roomCode}:${targetPlayerId}" -> ms
+  private creatingSockets = new Set<string>(); // socketId -> in-flight createRoom lock
   private reaperTimer: NodeJS.Timeout | null = null;
   private startupSweepTimer: NodeJS.Timeout | null = null;
+
+  private clearRoomNudgeCooldowns(roomCode: string): void {
+    const prefix = `${roomCode}:`;
+    for (const key of this.lastNudgeAt.keys()) {
+      if (key.startsWith(prefix)) {
+        this.lastNudgeAt.delete(key);
+      }
+    }
+  }
 
   constructor(private readonly io: IOServer) {}
 
@@ -231,6 +241,8 @@ export class RoomManager {
     reason: 'HOST_CLOSED' | 'ADMIN_CLOSED' | 'ROOM_EXPIRED' = 'ROOM_EXPIRED',
   ): Promise<void> {
     this.clearGameTimers(room.code);
+    this.clearRoomNudgeCooldowns(room.code);
+    clearRoomBanterCooldowns(room.code);
     const socketsInRoom = await this.io.in(room.code).fetchSockets();
     for (const sock of socketsInRoom) {
       sock.emit('room:closed', { reason });
@@ -282,7 +294,7 @@ export class RoomManager {
 
       const seatIdx = oldRoom.players.findIndex((p) => p.id === user.id);
       if (seatIdx !== -1) {
-        if (oldRoom.status === 'lobby') {
+        if (oldRoom.status === 'lobby' || oldRoom.status === 'finished') {
           const wasHost = oldRoom.players[seatIdx].isHost;
           oldRoom.players.splice(seatIdx, 1);
           const humansLeft = oldRoom.players.filter((p) => !p.isBot);
@@ -330,7 +342,7 @@ export class RoomManager {
         continue;
       }
 
-      const changed = this.reconcileRoomPresence(room, room.updatedAt || room.createdAt || now);
+      const changed = this.reconcileRoomPresence(room, now);
       const onlineHumans = this.getLiveOnlineHumanCount(room);
       const liveSpecs = room.spectators.length;
       const emptyAgeMs = room.emptySince ? now - room.emptySince : 0;
@@ -394,7 +406,7 @@ export class RoomManager {
     for (const code of uniqueCodes) {
       const room = await this.getOrLoadRoom(code);
       if (!room) continue;
-      this.reconcileRoomPresence(room, room.updatedAt || room.createdAt || Date.now());
+      this.reconcileRoomPresence(room, Date.now());
       const host = room.players.find((p) => p.isHost) ?? room.players[0];
       rooms.push({
         code: room.code,
@@ -427,14 +439,10 @@ export class RoomManager {
     this.activeSockets.set(user.id, socket.id);
     this.socketToUser.set(socket.id, user);
 
-    // Cancel any pending disconnect grace timer
-    const grace = this.graceTimers.get(user.id);
-    if (grace) {
-      clearTimeout(grace);
-      this.graceTimers.delete(user.id);
-    }
-
     if (prevSocketId && prevSocketId !== socket.id) {
+      const prevRoomCode = this.socketToRoom.get(prevSocketId);
+      this.socketToRoom.delete(prevSocketId);
+      this.socketToUser.delete(prevSocketId);
       const prevSocket = this.io.sockets.sockets.get(prevSocketId);
       if (prevSocket) {
         prevSocket.emit('session:taken_over', {
@@ -442,7 +450,26 @@ export class RoomManager {
         });
         prevSocket.disconnect(true);
       }
+      if (prevRoomCode) {
+        void this.markSeatPendingReconnect(user.id, prevRoomCode);
+      }
     }
+  }
+
+  private async markSeatPendingReconnect(userId: string, roomCode: string): Promise<void> {
+    if (this.isUserConnectedInRoom(userId, roomCode)) return;
+    const room = await this.getOrLoadRoom(roomCode);
+    if (!room || this.isUserConnectedInRoom(userId, roomCode)) return;
+    const seat = room.players.find((p) => p.id === userId);
+    if (!seat) return;
+    seat.connected = false;
+    await this.persistAndBroadcast(room);
+    const existing = this.graceTimers.get(userId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      void this.handleGraceExpired(userId, roomCode);
+    }, config.disconnectGraceMs);
+    this.graceTimers.set(userId, timer);
   }
 
   getUser(socketId: string): AuthUser | undefined {
@@ -481,6 +508,7 @@ export class RoomManager {
 
   private async handleRoundFinished(room: RoomState): Promise<void> {
     if (room.status === 'finished' || room.game?.phase !== 'finished' || !room.game.winnerId) return;
+    const finishedRound = room.roundNumber ?? 1;
     room.status = 'finished';
     const winner = room.players.find((p) => p.id === room.game!.winnerId);
     const pts = room.game.lastRoundPoints ?? 0;
@@ -618,6 +646,9 @@ export class RoomManager {
           await appendMatchHistory(p.id, historyEntry).catch(() => undefined);
         }),
     );
+    if (room.status !== 'finished' || (room.roundNumber ?? 1) !== finishedRound) {
+      return;
+    }
     room.roundUnlockedByUser = unlockedByUser;
     room.roundXpByUser = xpByUser;
     this.notifyRoomsChanged();
@@ -731,7 +762,7 @@ export class RoomManager {
     if (room.game.unoVulnerablePlayerId) {
       const vulnerableId = room.game.unoVulnerablePlayerId;
       const activeBots = room.players.filter(
-        (p) => (p.isBot || p.botControlled) && p.id !== vulnerableId,
+        (p) => !p.eliminated && (p.isBot || p.botControlled) && p.id !== vulnerableId,
       );
       if (activeBots.length > 0) {
         const catcher = activeBots[Math.floor(Math.random() * activeBots.length)];
@@ -805,6 +836,7 @@ export class RoomManager {
 
     const diff = current.botDifficulty ?? 'medium';
     const decision = decideBotMove(room.players, room.game, room.rules, current.id, diff);
+    if (!decision) return;
 
     try {
       let res;
@@ -949,77 +981,89 @@ export class RoomManager {
   ): Promise<string> {
     const user = this.socketToUser.get(socket.id);
     if (!user) throw new Error('Unauthorized');
+    if (this.creatingSockets.has(socket.id)) {
+      throw new Error('RATE_LIMITED');
+    }
 
-    if (isPublic) {
-      const publicRooms = await this.listPublicRooms();
-      if (publicRooms.length >= getEffectivePolicy().maxPublicRooms) {
-        throw new Error('MAX_PUBLIC_ROOMS_REACHED');
+    this.creatingSockets.add(socket.id);
+    try {
+      if (isPublic) {
+        const publicRooms = await this.listPublicRooms();
+        if (publicRooms.length >= getEffectivePolicy().maxPublicRooms) {
+          throw new Error('MAX_PUBLIC_ROOMS_REACHED');
+        }
       }
+
+      const cleanedPw = rawPassword?.trim().slice(0, 16) ?? '';
+      if (cleanedPw.length > 0 && cleanedPw.length < 4) {
+        throw new Error('PASSWORD_TOO_SHORT');
+      }
+      const passwordHash = cleanedPw.length >= 4 ? hashRoomPassword(cleanedPw) : null;
+
+      // Enforce 1-room-per-user: clean up any previous room before creating a new one
+      await this.cleanupUserPreviousRoom(socket, user);
+
+      let code = generateRoomCode();
+      while (await this.getOrLoadRoom(code)) {
+        code = generateRoomCode();
+      }
+
+      const rules = clampRules(rulesPatch ?? {}, DEFAULT_HOUSE_RULES);
+
+      const trimmedName = rawName?.trim().slice(0, 32);
+      const roomName = trimmedName || `${user.displayName}'s Table`;
+
+      const hostSeat: PlayerSeat = {
+        id: user.id,
+        displayName: user.displayName,
+        avatar: user.avatar,
+        avatarFrame: user.avatarFrame ?? 'none',
+        cardBack: user.cardBack ?? 'classic',
+        level: user.stats?.level,
+        isBot: false,
+        isHost: true,
+        ready: true,
+        connected: true,
+        botControlled: false,
+        hand: [],
+        calledUno: false,
+        wins: 0,
+        score: 0,
+      };
+
+      const room: RoomState = {
+        code,
+        name: roomName,
+        isPublic,
+        passwordHash,
+        inviteToken: generateInviteToken(),
+        status: 'lobby',
+        rules,
+        players: [hostSeat],
+        spectators: [],
+        game: null,
+        roundNumber: 1,
+        teamScores: { A: 0, B: 0 },
+        matchWinnerId: null,
+        matchWinnerTeam: null,
+        chat: [],
+        eventLog: [makeLog('room_created', { player: user.displayName })],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      await socket.join(code);
+      this.socketToRoom.set(socket.id, code);
+      await setUserActiveRoom(user.id, code);
+      if (isPublic) {
+        await addPublicRoom(code);
+      }
+      await this.persistAndBroadcast(room);
+      this.notifyRoomsChanged();
+      return code;
+    } finally {
+      this.creatingSockets.delete(socket.id);
     }
-
-    // Enforce 1-room-per-user: clean up any previous room before creating a new one
-    await this.cleanupUserPreviousRoom(socket, user);
-
-    let code = generateRoomCode();
-    while (await this.getOrLoadRoom(code)) {
-      code = generateRoomCode();
-    }
-
-    const rules = clampRules(rulesPatch ?? {}, DEFAULT_HOUSE_RULES);
-
-    const trimmedName = rawName?.trim().slice(0, 32);
-    const roomName = trimmedName || `${user.displayName}'s Table`;
-    const cleanedPw = rawPassword?.trim().slice(0, 16);
-    const passwordHash = cleanedPw && cleanedPw.length >= 4 ? hashRoomPassword(cleanedPw) : null;
-
-    const hostSeat: PlayerSeat = {
-      id: user.id,
-      displayName: user.displayName,
-      avatar: user.avatar,
-      avatarFrame: user.avatarFrame ?? 'none',
-      cardBack: user.cardBack ?? 'classic',
-      level: user.stats?.level,
-      isBot: false,
-      isHost: true,
-      ready: true,
-      connected: true,
-      botControlled: false,
-      hand: [],
-      calledUno: false,
-      wins: 0,
-      score: 0,
-    };
-
-    const room: RoomState = {
-      code,
-      name: roomName,
-      isPublic,
-      passwordHash,
-      inviteToken: generateInviteToken(),
-      status: 'lobby',
-      rules,
-      players: [hostSeat],
-      spectators: [],
-      game: null,
-      roundNumber: 1,
-      teamScores: { A: 0, B: 0 },
-      matchWinnerId: null,
-      matchWinnerTeam: null,
-      chat: [],
-      eventLog: [makeLog('room_created', { player: user.displayName })],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-
-    await socket.join(code);
-    this.socketToRoom.set(socket.id, code);
-    await setUserActiveRoom(user.id, code);
-    if (isPublic) {
-      await addPublicRoom(code);
-    }
-    await this.persistAndBroadcast(room);
-    this.notifyRoomsChanged();
-    return code;
   }
 
   async quickPlay(socket: IOSocket): Promise<string> {
@@ -1150,7 +1194,7 @@ export class RoomManager {
       const host = room.players.find((p) => p.isHost) ?? room.players[0];
       if (!host) continue;
 
-      this.reconcileRoomPresence(room, room.updatedAt || room.createdAt || Date.now());
+      this.reconcileRoomPresence(room, Date.now());
       const onlineCount = this.getLiveOnlineHumanCount(room);
       if (!includeEmpty && onlineCount === 0) {
         continue;
@@ -1196,13 +1240,41 @@ export class RoomManager {
     const room = await this.getOrLoadRoom(code);
     if (!room) throw new Error('ROOM_NOT_FOUND');
 
-    await this.cleanupUserPreviousRoom(socket, user, code);
-
-    if (room.status === 'playing' && room.kickedIds?.includes(user.id)) {
+    if (room.kickedIds?.includes(user.id)) {
       throw new Error('KICKED_FROM_ROOM');
     }
 
     const existingSeat = room.players.find((p) => p.id === user.id);
+    const existingSpectator = room.spectators.find((s) => s.id === user.id);
+
+    if (!existingSeat && !existingSpectator) {
+      if (room.passwordHash) {
+        const tokenValid = Boolean(
+          rawInviteToken &&
+            room.inviteToken &&
+            verifyInviteToken(rawInviteToken.trim(), room.inviteToken),
+        );
+        if (!tokenValid) {
+          const candidate = rawPassword?.trim() ?? '';
+          if (!candidate) throw new Error('PASSWORD_REQUIRED');
+          if (!verifyRoomPassword(candidate, room.passwordHash)) {
+            throw new Error('WRONG_PASSWORD');
+          }
+        }
+      }
+      if (room.status === 'lobby' && room.players.length >= 8) {
+        throw new Error('ROOM_FULL');
+      }
+    }
+
+    await this.cleanupUserPreviousRoom(socket, user, code);
+
+    const grace = this.graceTimers.get(user.id);
+    if (grace) {
+      clearTimeout(grace);
+      this.graceTimers.delete(user.id);
+    }
+
     if (existingSeat) {
       // Reconnect or cross-device seat takeover
       existingSeat.connected = true;
@@ -1211,6 +1283,7 @@ export class RoomManager {
       existingSeat.avatar = user.avatar;
       existingSeat.avatarFrame = user.avatarFrame ?? existingSeat.avatarFrame ?? 'none';
       existingSeat.cardBack = user.cardBack ?? existingSeat.cardBack ?? 'classic';
+      existingSeat.level = user.stats?.level ?? existingSeat.level;
       await socket.join(code);
       this.socketToRoom.set(socket.id, code);
       await setUserActiveRoom(user.id, code);
@@ -1220,7 +1293,6 @@ export class RoomManager {
       return code;
     }
 
-    const existingSpectator = room.spectators.find((s) => s.id === user.id);
     if (existingSpectator) {
       existingSpectator.displayName = user.displayName;
       existingSpectator.avatar = user.avatar;
@@ -1229,21 +1301,6 @@ export class RoomManager {
       await setUserActiveRoom(user.id, code);
       await this.persistAndBroadcast(room);
       return code;
-    }
-
-    if (room.passwordHash) {
-      const tokenValid = Boolean(
-        rawInviteToken &&
-          room.inviteToken &&
-          verifyInviteToken(rawInviteToken.trim(), room.inviteToken),
-      );
-      if (!tokenValid) {
-        const candidate = rawPassword?.trim() ?? '';
-        if (!candidate) throw new Error('PASSWORD_REQUIRED');
-        if (!verifyRoomPassword(candidate, room.passwordHash)) {
-          throw new Error('WRONG_PASSWORD');
-        }
-      }
     }
 
     if (room.status === 'lobby') {
@@ -1302,21 +1359,28 @@ export class RoomManager {
     const specIdx = room.spectators.findIndex((s) => s.id === user.id);
     if (specIdx !== -1) {
       room.spectators.splice(specIdx, 1);
-      await this.persistAndBroadcast(room);
+      this.reconcileRoomPresence(room);
+      if (this.getLiveOnlineHumanCount(room) === 0 && room.spectators.length === 0) {
+        await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
+      } else {
+        await this.persistAndBroadcast(room);
+      }
       return;
     }
 
     const seatIdx = room.players.findIndex((p) => p.id === user.id);
     if (seatIdx === -1) return;
 
-    if (room.status === 'lobby') {
+    if (room.status === 'lobby' || room.status === 'finished') {
       const wasHost = room.players[seatIdx].isHost;
       room.players.splice(seatIdx, 1);
       const humansLeft = room.players.filter((p) => !p.isBot);
+      if (humansLeft.length === 0 && room.spectators.length === 0) {
+        await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
+        return;
+      }
       if (humansLeft.length === 0) {
-        this.clearGameTimers(room.code);
-        this.rooms.delete(room.code);
-        await deleteRoom(room.code);
+        await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
         return;
       }
       if (wasHost) {
@@ -1354,6 +1418,10 @@ export class RoomManager {
 
     this.socketToUser.delete(socket.id);
     this.socketToRoom.delete(socket.id);
+    this.lastChatAt.delete(socket.id);
+    this.lastEmoteAt.delete(socket.id);
+    this.lastTauntAt.delete(socket.id);
+    this.lastSoundboardAt.delete(socket.id);
 
     if (!user) return;
     // If another socket already took over this userId, do NOT mark offline!
@@ -1365,18 +1433,29 @@ export class RoomManager {
     if (!code) return;
     const room = await this.getOrLoadRoom(code);
     if (!room) return;
+    if (this.isUserConnectedInRoom(user.id, code)) return;
 
     const seat = room.players.find((p) => p.id === user.id);
     if (!seat) {
       // Spectator disconnected
       room.spectators = room.spectators.filter((s) => s.id !== user.id);
+      const curActive = await getUserActiveRoom(user.id);
+      if (curActive === code) {
+        await setUserActiveRoom(user.id, null);
+      }
+      this.reconcileRoomPresence(room);
       await this.persistAndBroadcast(room);
       return;
     }
 
     seat.connected = false;
     await this.persistAndBroadcast(room);
+    if (this.isUserConnectedInRoom(user.id, code)) return;
 
+    const existingGrace = this.graceTimers.get(user.id);
+    if (existingGrace) {
+      clearTimeout(existingGrace);
+    }
     const timer = setTimeout(() => {
       void this.handleGraceExpired(user.id, code);
     }, config.disconnectGraceMs);
@@ -1385,7 +1464,7 @@ export class RoomManager {
 
   private async handleGraceExpired(userId: string, roomCode: string): Promise<void> {
     this.graceTimers.delete(userId);
-    if (this.activeSockets.has(userId)) return;
+    if (this.isUserConnectedInRoom(userId, roomCode)) return;
 
     const room = await this.getOrLoadRoom(roomCode);
     if (!room) return;
@@ -1449,6 +1528,10 @@ export class RoomManager {
   }
 
   async syncUserProfileInActiveRoom(user: AuthUser): Promise<void> {
+    const sid = this.activeSockets.get(user.id);
+    if (sid) {
+      this.socketToUser.set(sid, user);
+    }
     const code = await getUserActiveRoom(user.id);
     if (!code) return;
     const room = await this.getOrLoadRoom(code);
@@ -1502,11 +1585,15 @@ export class RoomManager {
     this.requireHost(room, user.id);
     if (room.status !== 'lobby') throw new Error('Can only add bots in lobby');
     if (room.players.length >= 8) throw new Error('ROOM_FULL');
+    const validDiff: BotDifficulty =
+      difficulty === 'easy' || difficulty === 'medium' || difficulty === 'hard'
+        ? difficulty
+        : 'medium';
 
     const usedNames = new Set(room.players.map((p) => p.displayName));
-    const pool = BOT_NAMES[difficulty] ?? BOT_NAMES.medium;
-    const baseName = pool.find((n) => !usedNames.has(`Bot ${n}`)) ?? `Bot ${room.players.length + 1}`;
-    const displayName = usedNames.has(`Bot ${baseName}`) ? `${baseName} #${room.players.length}` : `Bot ${baseName}`;
+    const pool = BOT_NAMES[validDiff];
+    const picked = pool.find((n) => !usedNames.has(`Bot ${n}`));
+    const displayName = picked ? `Bot ${picked}` : `Bot #${room.players.length + 1}`;
     const avatar = BOT_AVATARS[room.players.length % BOT_AVATARS.length];
 
     room.players.push({
@@ -1514,7 +1601,7 @@ export class RoomManager {
       displayName,
       avatar,
       isBot: true,
-      botDifficulty: difficulty,
+      botDifficulty: validDiff,
       isHost: false,
       connected: true,
       botControlled: false,
@@ -1522,7 +1609,7 @@ export class RoomManager {
       calledUno: false,
     });
 
-    this.pushLog(room, makeLog('bot_added', { player: displayName, difficulty }));
+    this.pushLog(room, makeLog('bot_added', { player: displayName, difficulty: validDiff }));
     await this.persistAndBroadcast(room);
   }
 
@@ -1534,6 +1621,9 @@ export class RoomManager {
     const { user, room } = this.requireContext(socket);
     this.requireHost(room, user.id);
     if (room.status !== 'lobby') throw new Error('Can only edit bots in lobby');
+    if (difficulty !== 'easy' && difficulty !== 'medium' && difficulty !== 'hard') {
+      throw new Error('INVALID_PAYLOAD');
+    }
 
     const bot = room.players.find((p) => p.id === targetPlayerId && p.isBot);
     if (!bot) throw new Error('Bot not found');
@@ -1552,9 +1642,12 @@ export class RoomManager {
 
     const [removed] = room.players.splice(idx, 1);
     if (!removed.isBot) {
-      await setUserActiveRoom(removed.id, null);
+      const curActive = await getUserActiveRoom(removed.id);
+      if (curActive === room.code) {
+        await setUserActiveRoom(removed.id, null);
+      }
       const targetSocketId = this.activeSockets.get(removed.id);
-      if (targetSocketId) {
+      if (targetSocketId && this.socketToRoom.get(targetSocketId) === room.code) {
         const targetSocket = this.io.sockets.sockets.get(targetSocketId);
         if (targetSocket) {
           this.socketToRoom.delete(targetSocketId);
@@ -1571,6 +1664,7 @@ export class RoomManager {
   async startGame(socket: IOSocket, force = false): Promise<void> {
     const { user, room } = this.requireContext(socket);
     this.requireHost(room, user.id);
+    if (room.status !== 'lobby') throw new Error('GAME_ALREADY_STARTED');
     if (room.players.length < 2) throw new Error('NEED_TWO_PLAYERS');
 
     const unready = room.players.filter((p) => !p.isBot && !p.isHost && !p.ready);
@@ -1607,17 +1701,35 @@ export class RoomManager {
     this.scheduleTurnAndBots(room);
   }
 
-  private promoteQueuedSpectators(room: RoomState): void {
+  private pruneInactiveSeats(room: RoomState): void {
+    const kicked = new Set(room.kickedIds ?? []);
+    room.players = room.players.filter((p) => {
+      if (p.isBot) return true;
+      if (kicked.has(p.id)) return false;
+      return this.isUserConnectedInRoom(p.id, room.code);
+    });
+    if (!room.players.some((p) => p.isHost && !p.isBot)) {
+      const nextHost = room.players.find((p) => !p.isBot);
+      if (nextHost) nextHost.isHost = true;
+    }
+  }
+
+  private promoteQueuedSpectators(room: RoomState, maxPlayers = 8): void {
     const queued = room.spectators.filter((s) => s.wantsToJoinNext);
     for (const spec of queued) {
-      if (room.players.length >= 8) break;
+      if (room.players.length >= maxPlayers) break;
+      const sid = this.activeSockets.get(spec.id);
+      const liveUser = sid ? this.socketToUser.get(sid) : undefined;
       room.players.push({
         id: spec.id,
-        displayName: spec.displayName,
-        avatar: spec.avatar,
+        displayName: liveUser?.displayName ?? spec.displayName,
+        avatar: liveUser?.avatar ?? spec.avatar,
+        avatarFrame: liveUser?.avatarFrame ?? 'none',
+        cardBack: liveUser?.cardBack ?? 'classic',
+        level: liveUser?.stats?.level,
         isBot: false,
         isHost: false,
-        connected: this.activeSockets.has(spec.id),
+        connected: this.isUserConnectedInRoom(spec.id, room.code),
         botControlled: false,
         hand: [],
         calledUno: false,
@@ -1629,22 +1741,34 @@ export class RoomManager {
   async rematch(socket: IOSocket): Promise<void> {
     const { user, room } = this.requireContext(socket);
     this.requireHost(room, user.id);
-    this.promoteQueuedSpectators(room);
+    if (room.status !== 'finished') throw new Error('GAME_NOT_FINISHED');
+
+    this.pruneInactiveSeats(room);
+    const maxSeats = room.rules.gameMode === 'team2v2' ? 4 : 8;
+    this.promoteQueuedSpectators(room, maxSeats);
     if (room.players.length < 2) throw new Error('NEED_TWO_PLAYERS');
+    if (room.rules.gameMode === 'team2v2' && room.players.length !== 4) {
+      throw new Error('TEAM_2V2_REQUIRES_4');
+    }
 
     const isSeriesOrScoreActive =
       room.rules.targetScore > 0 || (room.rules.seriesTargetWins ?? 0) > 0;
-    if (room.matchWinnerId || room.matchWinnerTeam || !isSeriesOrScoreActive) {
+    const resetMatch = Boolean(room.matchWinnerId || room.matchWinnerTeam || !isSeriesOrScoreActive);
+
+    const candidatePlayers = room.players.map((p) => ({
+      ...p,
+      wins: resetMatch ? 0 : p.wins,
+      score: resetMatch ? 0 : p.score,
+    }));
+
+    const res = startNewGame(candidatePlayers, room.rules);
+    if (resetMatch) {
       room.roundNumber = 1;
       room.teamScores = { A: 0, B: 0 };
       room.seriesWins = {};
       room.teamSeriesWins = { A: 0, B: 0 };
       room.matchWinnerId = null;
       room.matchWinnerTeam = null;
-      for (const p of room.players) {
-        p.wins = 0;
-        p.score = 0;
-      }
     } else {
       room.roundNumber = (room.roundNumber ?? 1) + 1;
     }
@@ -1655,7 +1779,6 @@ export class RoomManager {
       s.predictedWinnerId = null;
     }
 
-    const res = startNewGame(room.players, room.rules);
     room.players = res.players;
     room.game = res.game;
     room.status = 'playing';
@@ -1671,6 +1794,7 @@ export class RoomManager {
     const { user, room } = this.requireContext(socket);
     this.requireHost(room, user.id);
     this.clearGameTimers(room.code);
+    this.pruneInactiveSeats(room);
     this.promoteQueuedSpectators(room);
 
     room.status = 'lobby';
@@ -1705,6 +1829,7 @@ export class RoomManager {
     if (room.status !== 'playing') throw new Error('Game not active');
 
     this.clearGameTimers(room.code);
+    this.pruneInactiveSeats(room);
     this.promoteQueuedSpectators(room);
 
     room.status = 'lobby';
@@ -1730,6 +1855,8 @@ export class RoomManager {
     this.requireHost(room, user.id);
 
     this.clearGameTimers(room.code);
+    this.clearRoomNudgeCooldowns(room.code);
+    clearRoomBanterCooldowns(room.code);
     const socketsInRoom = await this.io.in(room.code).fetchSockets();
     const userIds = new Set<string>([
       ...room.players.filter((p) => !p.isBot).map((p) => p.id),
@@ -1738,7 +1865,14 @@ export class RoomManager {
 
     this.rooms.delete(room.code);
     await deleteRoom(room.code);
-    await Promise.all(Array.from(userIds).map((uid) => setUserActiveRoom(uid, null)));
+    await Promise.all(
+      Array.from(userIds).map(async (uid) => {
+        const cur = await getUserActiveRoom(uid);
+        if (cur === room.code) {
+          await setUserActiveRoom(uid, null);
+        }
+      }),
+    );
 
     for (const sock of socketsInRoom) {
       this.socketToRoom.delete(sock.id);
@@ -1760,10 +1894,13 @@ export class RoomManager {
     target.connected = false;
     target.botControlled = true;
     room.kickedIds = [...(room.kickedIds ?? []), target.id];
-    await setUserActiveRoom(target.id, null);
+    const curActive = await getUserActiveRoom(target.id);
+    if (curActive === room.code) {
+      await setUserActiveRoom(target.id, null);
+    }
 
     const targetSocketId = this.activeSockets.get(target.id);
-    if (targetSocketId) {
+    if (targetSocketId && this.socketToRoom.get(targetSocketId) === room.code) {
       const targetSocket = this.io.sockets.sockets.get(targetSocketId);
       if (targetSocket) {
         this.socketToRoom.delete(targetSocketId);
@@ -1985,8 +2122,30 @@ export class RoomManager {
   }
 
   async handleAccountDeleted(userId: string): Promise<void> {
-    const code = await getUserActiveRoom(userId);
+    const grace = this.graceTimers.get(userId);
+    if (grace) {
+      clearTimeout(grace);
+      this.graceTimers.delete(userId);
+    }
+
+    const sid = this.activeSockets.get(userId);
+    const socketRoomCode = sid ? this.socketToRoom.get(sid) : undefined;
+    if (sid) {
+      this.activeSockets.delete(userId);
+      this.socketToUser.delete(sid);
+      this.socketToRoom.delete(sid);
+      const sock = this.io.sockets.sockets.get(sid);
+      if (sock) {
+        if (socketRoomCode) {
+          await sock.leave(socketRoomCode);
+        }
+        sock.disconnect(true);
+      }
+    }
+
+    const code = (await getUserActiveRoom(userId)) ?? socketRoomCode;
     if (!code) return;
+    await setUserActiveRoom(userId, null);
     const room = await this.getOrLoadRoom(code);
     if (!room) return;
 
@@ -2006,9 +2165,20 @@ export class RoomManager {
       if (seat) {
         seat.connected = false;
         seat.botControlled = true;
+        if (seat.isHost) {
+          seat.isHost = false;
+          const nextHost = room.players.find(
+            (p) => !p.isBot && p.id !== userId && this.isUserConnectedInRoom(p.id, room.code),
+          );
+          if (nextHost) nextHost.isHost = true;
+        }
       }
     }
     this.reconcileRoomPresence(room);
+    if (this.getLiveOnlineHumanCount(room) === 0 && room.spectators.length === 0) {
+      await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
+      return;
+    }
     await this.persistAndBroadcast(room);
     this.scheduleTurnAndBots(room);
   }

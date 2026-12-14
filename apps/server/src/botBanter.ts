@@ -32,6 +32,15 @@ const BANTER_EMOTES: Record<BotBanterTrigger, string[]> = {
 
 const lastBotBanterAt = new Map<string, number>();
 
+export function clearRoomBanterCooldowns(roomCode: string): void {
+  const prefix = `${roomCode}:`;
+  for (const key of lastBotBanterAt.keys()) {
+    if (key.startsWith(prefix)) {
+      lastBotBanterAt.delete(key);
+    }
+  }
+}
+
 export function maybeEmitBotBanter(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   room: RoomState,

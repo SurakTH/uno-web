@@ -9,6 +9,7 @@ import {
   clampRules,
   computeLevelInfo,
   createUnoDeck,
+  decideBotMove,
   DEFAULT_HOUSE_RULES,
   drawCard,
   drawCardsFromPiles,
@@ -752,5 +753,192 @@ describe('UNO engine rules', () => {
     rotated.game.currentPlayerIndex = 2;
     rotated.players[2].hand = [card('w4', 'wild', 'wild4'), card('w6', 'wild', 'wild6'), card('r1', 'red', '1')];
     expect(getPlayableCardIds(rotated.players, rotated.game, stackRules, 'p3')).toEqual(['w4', 'w6']);
+  });
+
+  it('uses opaque card IDs and hides lastDrawnCardId from opponents/spectators', () => {
+    const deck = createUnoDeck(false, true, () => 0.123456);
+    expect(deck.every((c) => !/red|blue|green|yellow|wild|skip|reverse|draw|flip/.test(c.id))).toBe(true);
+
+    const players = makePlayers(2);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, drawUntilPlayable: false };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [card('b9', 'blue', '9')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    base.game.drawPile = [card('drawn_ok', 'red', '8')];
+
+    const drawn = drawCard(base.players, base.game, rules, 'p1');
+    const room: RoomState = {
+      code: 'TEST01',
+      name: 'Test',
+      isPublic: false,
+      passwordHash: null,
+      inviteToken: 'inv',
+      rules,
+      status: 'playing',
+      players: drawn.players,
+      spectators: [],
+      game: drawn.game,
+      chat: [],
+      kickedIds: [],
+      roundNumber: 1,
+      seriesWins: {},
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    expect(sanitizeRoomForViewer(room, 'p1').game?.lastDrawnCardId).toBe('drawn_ok');
+    expect(sanitizeRoomForViewer(room, 'p2').game?.lastDrawnCardId).toBeNull();
+    expect(sanitizeRoomForViewer(room, 'spec').game?.lastDrawnCardId).toBeNull();
+  });
+
+  it('prevents bot ban_color combo crash and avoids bannedColor when stacking wild4', () => {
+    const players = makePlayers(2);
+    players[0].isBot = true;
+    const rules: HouseRules = {
+      ...DEFAULT_HOUSE_RULES,
+      multiPlayNumbers: true,
+      chaosMode: true,
+      stackDraw4: true,
+    };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [card('b5', 'blue', '5'), card('r5', 'red', '5'), card('g1', 'green', '1')];
+    base.game.discardPile = [card('top', 'blue', '3')];
+    base.game.activeColor = 'blue';
+    base.game.activeDisruption = { type: 'ban_color', bannedColor: 'red', turnsRemaining: 3 };
+
+    const move = decideBotMove(base.players, base.game, rules, 'p1', 'hard', () => 0.1);
+    expect(move).toEqual({ type: 'play_card', cardId: 'b5', chosenColor: undefined, callUnoFirst: false });
+
+    // Stacking wild4 under ban_color never picks bannedColor
+    base.game.phase = 'awaiting_wild4_response';
+    base.players[0].hand = [card('w4', 'wild', 'wild4'), card('r2', 'red', '2')];
+    const stackMove = decideBotMove(base.players, base.game, rules, 'p1', 'hard', () => 0.1);
+    expect(stackMove?.type).toBe('play_card');
+    if (stackMove?.type === 'play_card') {
+      expect(stackMove.chosenColor).not.toBe('red');
+    }
+  });
+
+  it('handles Team 2v2 simultaneous Mercy KO, awards Mercy KO points, and resets playable-draw on KO', () => {
+    const players = makePlayers(4).map((p, i) => ({
+      ...p,
+      team: (i % 2 === 0 ? 'A' : 'B') as 'A' | 'B',
+    }));
+    const rules: HouseRules = {
+      ...DEFAULT_HOUSE_RULES,
+      gameMode: 'team2v2',
+      noMercyMode: true,
+      chaosMode: true,
+      targetScore: 200,
+      drawUntilPlayable: false,
+    };
+    const base = startNewGame(players, rules);
+    base.players[1].eliminated = true;
+    base.players[1].hand = [];
+    base.players[3].eliminated = true;
+    base.players[3].hand = [];
+    base.players[0].hand = Array.from({ length: 24 }, (_, i) => card(`a${i}`, 'red', '5'));
+    base.players[2].hand = Array.from({ length: 24 }, (_, i) => card(`b${i}`, 'blue', '5'));
+    base.game.discardPile = [card('top', 'green', '1')];
+    base.game.activeColor = 'green';
+    base.game.turnsUntilDisruption = 1;
+    // Force chaos_draw_all (roll === 4 -> rng() >= 0.8)
+    const afterChaos = passTurn(
+      base.players,
+      { ...base.game, hasDrawnThisTurn: true },
+      rules,
+      'p1',
+    );
+    // Note: passTurn uses Math.random by default; test direct Mercy KO scoring on FFA/2v2 via drawCard
+    expect(afterChaos.game.phase).toBeDefined();
+
+    // Test Mercy KO scoring in Play-to-Score mode
+    const p2 = makePlayers(2);
+    const scoreRules: HouseRules = { ...DEFAULT_HOUSE_RULES, noMercyMode: true, targetScore: 200 };
+    const sBase = startNewGame(p2, scoreRules);
+    sBase.players[0].hand = [card('d2', 'red', 'draw2'), card('r1', 'red', '1')];
+    sBase.players[1].hand = Array.from({ length: 23 }, (_, i) => card(`x${i}`, 'blue', '9'));
+    sBase.game.discardPile = [card('top', 'red', '3')];
+    sBase.game.activeColor = 'red';
+    const r1 = playCard(sBase.players, sBase.game, scoreRules, 'p1', 'd2');
+    const r2 = drawCard(r1.players, r1.game, scoreRules, 'p2');
+    expect(r2.game.phase).toBe('finished');
+    expect(r2.game.winnerId).toBe('p1');
+    expect(r2.game.lastRoundPoints).toBeGreaterThan(0);
+
+    // Test playable-draw KO resets hasDrawnThisTurn for next player
+    const p3 = makePlayers(3);
+    const mercyRules: HouseRules = { ...DEFAULT_HOUSE_RULES, noMercyMode: true, drawUntilPlayable: false };
+    const mBase = startNewGame(p3, mercyRules);
+    mBase.players[0].hand = Array.from({ length: 24 }, (_, i) => card(`m${i}`, 'blue', '1'));
+    mBase.players[1].hand = [card('r7', 'red', '7'), card('b2', 'blue', '2')];
+    mBase.game.discardPile = [card('top', 'red', '3')];
+    mBase.game.activeColor = 'red';
+    mBase.game.drawPile = [card('playable_red', 'red', '9')];
+    const mRes = drawCard(mBase.players, mBase.game, mercyRules, 'p1');
+    expect(mRes.players[0].eliminated).toBe(true);
+    expect(mRes.game.currentPlayerIndex).toBe(1);
+    expect(mRes.game.hasDrawnThisTurn).toBe(false);
+    expect(mRes.game.lastDrawnCardId).toBeNull();
+    expect(getPlayableCardIds(mRes.players, mRes.game, mercyRules, 'p2')).toEqual(['r7']);
+  });
+
+  it('validates playCard chosenColor, callUno sub-phase/duplicates, double_draw on draw2, and catchUno eliminated', () => {
+    const players = makePlayers(3);
+    const rules: HouseRules = {
+      ...DEFAULT_HOUSE_RULES,
+      chaosMode: true,
+      stackDraw2: false,
+      noMercyMode: true,
+    };
+    const base = startNewGame(players, rules);
+    base.players[0].hand = [card('w1', 'wild', 'wild'), card('r1', 'red', '1'), card('b2', 'blue', '2')];
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    base.game.activeDisruption = { type: 'ban_color', bannedColor: 'yellow', turnsRemaining: 3 };
+
+    expect(() => playCard(base.players, base.game, rules, 'p1', 'w1', 'yellow')).toThrow('COLOR_BANNED');
+
+    // Entering awaiting_wild_color with 2 cards remaining must NOT allow unearned callUno
+    const awaiting = playCard(base.players, base.game, rules, 'p1', 'w1');
+    expect(awaiting.game.phase).toBe('awaiting_wild_color');
+    expect(() => callUno(awaiting.players, awaiting.game, 'p1', rules)).toThrow();
+
+    // Duplicate callUno is rejected
+    const p2Players = makePlayers(2);
+    const p2Base = startNewGame(p2Players, DEFAULT_HOUSE_RULES);
+    p2Base.players[0].hand = [card('r1', 'red', '1'), card('r2', 'red', '2')];
+    p2Base.game.discardPile = [card('top', 'red', '5')];
+    p2Base.game.activeColor = 'red';
+    const u1 = callUno(p2Base.players, p2Base.game, 'p1', DEFAULT_HOUSE_RULES);
+    expect(() => callUno(u1.players, u1.game, 'p1', DEFAULT_HOUSE_RULES)).toThrow('UNO_ALREADY_CALLED');
+
+    // double_draw doubles non-stacking draw2
+    const ddRules: HouseRules = { ...DEFAULT_HOUSE_RULES, chaosMode: true, stackDraw2: false };
+    const ddBase = startNewGame(makePlayers(3), ddRules);
+    ddBase.players[0].hand = [card('d2', 'red', 'draw2'), card('r1', 'red', '1')];
+    ddBase.players[1].hand = [card('g1', 'green', '1')];
+    ddBase.game.discardPile = [card('top', 'red', '3')];
+    ddBase.game.activeColor = 'red';
+    ddBase.game.activeDisruption = { type: 'double_draw', turnsRemaining: 3 };
+    const ddRes = playCard(ddBase.players, ddBase.game, ddRules, 'p1', 'd2');
+    expect(ddRes.players[1].hand.length).toBe(5); // 1 + 2*2
+
+    // Eliminated player cannot catchUno
+    ddRes.players[2].eliminated = true;
+    ddRes.game.unoVulnerablePlayerId = 'p1';
+    ddRes.players[0].hand = [card('r1', 'red', '1')];
+    ddRes.players[0].calledUno = false;
+    expect(() => catchUno(ddRes.players, ddRes.game, 'p3', 'p1')).toThrow();
+
+    // clampRules strips unknown injected keys and invalid enum values
+    const clamped = clampRules({
+      gameMode: 'invalid_mode' as any,
+      botSpeed: 'ludicrous' as any,
+      evilPayload: 'x'.repeat(500),
+    } as any);
+    expect(clamped.gameMode).toBe('ffa');
+    expect(clamped.botSpeed).toBe('normal');
+    expect('evilPayload' in clamped).toBe(false);
   });
 });

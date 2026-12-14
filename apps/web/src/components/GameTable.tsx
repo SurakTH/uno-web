@@ -138,6 +138,28 @@ export function GameTable({
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [lastPlayOrigin, setLastPlayOrigin] = useState<SeatDirection>('top');
   const [drawFly, setDrawFly] = useState<{ key: number; target: SeatDirection } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const actionErrorTimerRef = useRef<number | null>(null);
+  const copyInviteTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (actionErrorTimerRef.current !== null) clearTimeout(actionErrorTimerRef.current);
+      if (copyInviteTimerRef.current !== null) clearTimeout(copyInviteTimerRef.current);
+    };
+  }, []);
+
+  const runAction = (p: Promise<unknown>) => {
+    void p.catch((err: unknown) => {
+      const msg = (err as Error)?.message || 'REQUEST_FAILED';
+      setActionError(t(msg));
+      if (actionErrorTimerRef.current !== null) clearTimeout(actionErrorTimerRef.current);
+      actionErrorTimerRef.current = window.setTimeout(() => {
+        actionErrorTimerRef.current = null;
+        setActionError(null);
+      }, 3000);
+    });
+  };
 
   const game = room.game;
   const prevTurnOwnerRef = useRef<string | null>(null);
@@ -240,6 +262,7 @@ export function GameTable({
         activeNotif?.close();
       };
     }
+    setShowTurnFlash(false);
     wasMyTurnRef.current = isMyTurn;
   }, [isMyTurn, game?.phase, turnNotifications, room.code, t]);
 
@@ -275,6 +298,12 @@ export function GameTable({
     }
     prevFlipSeqRef.current = seq;
   }, [game?.flipSeq, game?.flipSide]);
+
+  // Reset card-count diff tracker on new round / rematch
+  useEffect(() => {
+    prevCountsRef.current = {};
+    prevTopCardIdRef.current = null;
+  }, [room.roundNumber, room.status]);
 
   // Directional throw & draw fly tracking
   useEffect(() => {
@@ -398,7 +427,7 @@ export function GameTable({
       : 0;
 
   const handleCardClick = (card: Card) => {
-    void onPlayCard(card.id);
+    runAction(onPlayCard(card.id));
   };
 
   const handleCopyInvite = async () => {
@@ -407,7 +436,11 @@ export function GameTable({
     }`;
     await navigator.clipboard.writeText(url).catch(() => undefined);
     setCopiedInvite(true);
-    setTimeout(() => setCopiedInvite(false), 1800);
+    if (copyInviteTimerRef.current !== null) clearTimeout(copyInviteTimerRef.current);
+    copyInviteTimerRef.current = window.setTimeout(() => {
+      copyInviteTimerRef.current = null;
+      setCopiedInvite(false);
+    }, 1800);
   };
 
   const handleToggleTurnNotifications = async () => {
@@ -439,12 +472,12 @@ export function GameTable({
   const colorDotCls = (darkSide ? DARK_COLOR_DOT : COLOR_DOT)[game.activeColor];
 
   return (
-    <div className="relative flex h-dvh w-full flex-col justify-between overflow-hidden select-none">
+    <div className="relative flex h-full min-h-0 flex-1 w-full flex-col justify-between overflow-hidden select-none">
       <ArenaBackdrop activeColor={game.activeColor} darkSide={darkSide} />
       <ChaosEventSpotlight event={game.lastDisruptionEvent} darkSide={darkSide} />
 
       {flipBanner && (
-        <div className="animate-turn-flash pointer-events-none fixed top-24 left-1/2 z-40 -translate-x-1/2">
+        <div className="animate-turn-flash pointer-events-none fixed top-36 left-1/2 z-40 -translate-x-1/2">
           <div
             className={`rounded-full border-2 border-white px-5 py-1.5 font-display text-sm font-black shadow-2xl sm:text-lg ${
               flipBanner === 'dark'
@@ -652,7 +685,7 @@ export function GameTable({
               <>
                 <button
                   type="button"
-                  onClick={() => void onTogglePause()}
+                  onClick={() => runAction(onTogglePause())}
                   title={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
                   aria-label={game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}
                   className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
@@ -689,7 +722,7 @@ export function GameTable({
             {room.rules.allowAutoPlay && !room.isSpectator && (
               <button
                 type="button"
-                onClick={() => void onToggleAutoPlay(!me?.botControlled)}
+                onClick={() => runAction(onToggleAutoPlay(!me?.botControlled))}
                 title={t('autoPlayBtn')}
                 aria-label={t('autoPlayBtn')}
                 className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
@@ -751,7 +784,7 @@ export function GameTable({
 
       {/* "YOUR TURN!" Flash Banner */}
       {showTurnFlash && (
-        <div className="animate-turn-flash pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
+        <div className="animate-turn-flash pointer-events-none fixed top-16 left-1/2 z-40 -translate-x-1/2">
           <div className="rounded-full border-2 border-white bg-gradient-to-r from-[#ffbe3d] via-[#f97316] to-[#ffbe3d] px-6 py-1.5 font-display text-base font-black tracking-wider text-[#0b0d12] shadow-[0_0_30px_rgba(255,190,61,0.8)] sm:text-xl">
             ⚡ {t('yourTurn')}
           </div>
@@ -760,7 +793,7 @@ export function GameTable({
 
       {/* Soundboard Active Banner */}
       {soundboard && (
-        <div className="animate-burst-pop pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
+        <div className="animate-burst-pop pointer-events-none fixed top-28 left-1/2 z-40 -translate-x-1/2">
           <div className="flex items-center gap-2 rounded-full border-2 border-white bg-[#10131e]/95 px-4 py-1.5 font-display text-xs font-black text-[#28d4f0] shadow-xl sm:text-sm">
             <Volume2 className="h-4 w-4 text-[#ffbe3d]" />
             <span>
@@ -783,7 +816,7 @@ export function GameTable({
           <span>{t('autoPlayBanner')}</span>
           <button
             type="button"
-            onClick={() => void onToggleAutoPlay(false)}
+            onClick={() => runAction(onToggleAutoPlay(false))}
             className="rounded-lg bg-[#ffbe3d] px-2.5 py-1 font-display font-black text-[#0b0d12]"
           >
             {t('resumeManualBtn')}
@@ -799,15 +832,15 @@ export function GameTable({
             cheeredPlayerId={mySpectator?.cheeredPlayerId ?? null}
             myPredictedWinnerId={room.myPredictedWinnerId ?? null}
             predictionsLocked={Boolean(game.predictionsLocked)}
-            onToggleQueue={(wants) => void onToggleSpectatorQueue(wants)}
-            onCheerPlayer={(targetId) => void onCheerPlayer(targetId)}
-            onPredictWinner={(targetId) => void onPredictWinner(targetId)}
+            onToggleQueue={(wants) => runAction(onToggleSpectatorQueue(wants))}
+            onCheerPlayer={(targetId) => runAction(onCheerPlayer(targetId))}
+            onPredictWinner={(targetId) => runAction(onPredictWinner(targetId))}
           />
         </div>
       )}
 
       {/* Mobile Single-Row Scrollable Opponent Strip (< lg) */}
-      <div className="no-scrollbar relative z-20 flex flex-nowrap items-center justify-start gap-2 overflow-x-auto px-3 py-1.5 sm:justify-center lg:hidden">
+      <div className="no-scrollbar relative z-20 flex flex-nowrap items-center justify-start gap-2 overflow-x-auto px-3 pt-9 pb-1.5 sm:justify-center lg:hidden">
         {opponents.map((opp) => (
           <OpponentSeat
             key={opp.id}
@@ -825,7 +858,7 @@ export function GameTable({
             emotes={emotes.filter((e) => e.senderId === opp.id)}
             taunts={taunts.filter((ta) => ta.senderId === opp.id)}
             cheerCount={room.cheerCounts[opp.id] ?? 0}
-            onCatchUno={(id) => void onCatchUno(id)}
+            onCatchUno={(id) => runAction(onCatchUno(id))}
           />
         ))}
       </div>
@@ -849,7 +882,7 @@ export function GameTable({
             taunts={taunts.filter((ta) => ta.senderId === opp.id)}
             cheerCount={room.cheerCounts[opp.id] ?? 0}
             fanSide="top"
-            onCatchUno={(id) => void onCatchUno(id)}
+            onCatchUno={(id) => runAction(onCatchUno(id))}
           />
         ))}
       </div>
@@ -874,7 +907,7 @@ export function GameTable({
               taunts={taunts.filter((ta) => ta.senderId === opp.id)}
               cheerCount={room.cheerCounts[opp.id] ?? 0}
               fanSide="left"
-              onCatchUno={(id) => void onCatchUno(id)}
+              onCatchUno={(id) => runAction(onCatchUno(id))}
             />
           ))}
         </div>
@@ -882,25 +915,14 @@ export function GameTable({
         <div className="relative flex flex-1 flex-col items-center justify-center">
           <ArenaCenter
             game={game}
+            roundNumber={room.roundNumber}
             darkSide={darkSide}
             canDraw={canDraw && !game.paused}
             drawPromptActive={drawPromptActive && !game.paused}
             lastPlayOrigin={lastPlayOrigin}
             drawFly={drawFly}
-            onDrawCard={() => void onDrawCard()}
+            onDrawCard={() => runAction(onDrawCard())}
           />
-
-          <div className="pointer-events-auto absolute inset-x-2 -bottom-2 z-30 mx-auto w-full max-w-lg sm:bottom-0">
-            <Wild4Prompt
-              open={isMyTurn && !game.paused && game.phase === 'awaiting_wild4_response'}
-              pendingDraw={game.pendingDraw}
-              canChallenge={game.wild4CanChallenge}
-              stackCards={room.myHand.filter((c) => room.playableCardIds.includes(c.id))}
-              onAccept={() => void onRespondWild4('accept')}
-              onChallenge={() => void onRespondWild4('challenge')}
-              onStackCard={(card) => handleCardClick(card)}
-            />
-          </div>
         </div>
 
         <div className="hidden flex-col gap-4 lg:flex">
@@ -921,11 +943,33 @@ export function GameTable({
               taunts={taunts.filter((ta) => ta.senderId === opp.id)}
               cheerCount={room.cheerCounts[opp.id] ?? 0}
               fanSide="right"
-              onCatchUno={(id) => void onCatchUno(id)}
+              onCatchUno={(id) => runAction(onCatchUno(id))}
             />
           ))}
         </div>
       </div>
+
+      {/* Wild +4 Challenge / Stack Prompt (above PlayerHand at z-30, never clipped) */}
+      {isMyTurn && !game.paused && game.phase === 'awaiting_wild4_response' && (
+        <div className="pointer-events-auto relative z-30 mx-auto w-full max-w-lg px-2 pb-1">
+          <Wild4Prompt
+            open
+            pendingDraw={game.pendingDraw}
+            canChallenge={game.wild4CanChallenge}
+            stackCards={room.myHand.filter((c) => room.playableCardIds.includes(c.id))}
+            onAccept={() => runAction(onRespondWild4('accept'))}
+            onChallenge={() => runAction(onRespondWild4('challenge'))}
+            onStackCard={(card) => handleCardClick(card)}
+          />
+        </div>
+      )}
+
+      {/* Action Error Toast */}
+      {actionError && (
+        <div className="pointer-events-none fixed bottom-32 left-1/2 z-50 w-[min(22rem,calc(100vw-24px))] -translate-x-1/2 rounded-2xl border-2 border-red-400/80 bg-[#1f0b0d]/95 px-4 py-2 text-center text-xs font-black text-red-100 shadow-2xl">
+          {actionError}
+        </div>
+      )}
 
       {/* Bottom Curved / Swipeable Player Hand */}
       {!room.isSpectator && (
@@ -948,11 +992,11 @@ export function GameTable({
           taunts={taunts.filter((ta) => ta.senderId === room.myPlayerId)}
           cheerCount={room.cheerCounts[room.myPlayerId] ?? 0}
           onPlayCard={handleCardClick}
-          onPlayCards={(ids) => void onPlayCards(ids)}
-          onJumpIn={(c) => void onJumpIn(c.id)}
-          onDrawCard={() => void onDrawCard()}
-          onPassTurn={() => void onPassTurn()}
-          onCallUno={() => void onCallUno()}
+          onPlayCards={(ids) => runAction(onPlayCards(ids))}
+          onJumpIn={(c) => runAction(onJumpIn(c.id))}
+          onDrawCard={() => runAction(onDrawCard())}
+          onPassTurn={() => runAction(onPassTurn())}
+          onCallUno={() => runAction(onCallUno())}
         />
       )}
 
@@ -969,7 +1013,7 @@ export function GameTable({
               <div className="mt-5 space-y-2">
                 <button
                   type="button"
-                  onClick={() => void onTogglePause()}
+                  onClick={() => runAction(onTogglePause())}
                   className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.02]"
                 >
                   <Play className="h-4 w-4 fill-current" />
@@ -1230,12 +1274,12 @@ export function GameTable({
                   <HelpCircle className="h-4 w-4 text-[#28d4f0]" />
                   <span>{t('rulesSheetTitle')}</span>
                 </button>
-                {room.rules.allowAutoPlay && !room.isSpectator ? (
+                {room.rules.allowAutoPlay && !room.isSpectator && (
                   <button
                     type="button"
                     onClick={() => {
                       setMobileMenuOpen(false);
-                      void onToggleAutoPlay(!me?.botControlled);
+                      runAction(onToggleAutoPlay(!me?.botControlled));
                     }}
                     className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-bold ${
                       me?.botControlled
@@ -1245,14 +1289,6 @@ export function GameTable({
                   >
                     <Bot className="h-4 w-4" />
                     <span>{t('autoPlayBtn')}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setLang(lang === 'th' ? 'en' : 'th')}
-                    className="flex min-h-[44px] items-center justify-center rounded-2xl border border-white/20 bg-white/5 text-xs font-bold text-white"
-                  >
-                    {lang === 'th' ? 'ภาษา: ไทย (TH)' : 'Language: EN'}
                   </button>
                 )}
               </div>
@@ -1400,20 +1436,20 @@ export function GameTable({
       <RulesModal open={rulesOpen} rules={room.rules} onClose={() => setRulesOpen(false)} />
 
       <WildColorModal
-        open={isMyTurn && game.phase === 'awaiting_wild_color'}
+        open={isMyTurn && !game.paused && game.phase === 'awaiting_wild_color'}
         darkSide={darkSide}
         bannedColor={bannedColor}
-        onSelect={(color) => void onChooseColor(color)}
+        onSelect={(color) => runAction(onChooseColor(color))}
       />
 
       <SwapTargetModal
-        open={isMyTurn && game.phase === 'awaiting_swap_target'}
+        open={isMyTurn && !game.paused && game.phase === 'awaiting_swap_target'}
         opponents={opponents.filter((o) => !o.eliminated)}
-        onSelect={(targetId) => void onChooseSwap(targetId)}
+        onSelect={(targetId) => runAction(onChooseSwap(targetId))}
       />
 
       <Target4Modal
-        open={isMyTurn && game.phase === 'awaiting_target4'}
+        open={isMyTurn && !game.paused && game.phase === 'awaiting_target4'}
         darkSide={darkSide}
         bannedColor={
           game.activeDisruption?.type === 'ban_color'
@@ -1423,7 +1459,7 @@ export function GameTable({
         opponents={opponents.filter((o) => !o.eliminated)}
         onConfirm={(color, targetId) => {
           triggerHaptic('targetHit');
-          void onChooseTarget4(color, targetId);
+          runAction(onChooseTarget4(color, targetId));
         }}
       />
 
@@ -1494,9 +1530,9 @@ export function GameTable({
         gameMode={room.rules.gameMode}
         players={room.players}
         isHost={Boolean(me?.isHost)}
-        onRematch={() => void onRematch()}
-        onBackLobby={() => void onReturnLobby()}
-        onLeave={() => void onLeaveRoom()}
+        onRematch={() => runAction(onRematch())}
+        onBackLobby={() => runAction(onReturnLobby())}
+        onLeave={() => runAction(onLeaveRoom())}
       />
     </div>
   );

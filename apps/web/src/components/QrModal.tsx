@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, Share2, X } from 'lucide-react';
 import { useI18n } from '../i18n/index.tsx';
@@ -16,6 +16,13 @@ export function QrModal({ open, roomCode, inviteToken, hasPassword, onClose }: Q
   const { lang, t } = useI18n();
   const [dataUrl, setDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const inviteUrl = `${window.location.origin}/room/${roomCode}${
     inviteToken ? `?k=${encodeURIComponent(inviteToken)}` : ''
@@ -69,7 +76,11 @@ export function QrModal({ open, roomCode, inviteToken, hasPassword, onClose }: Q
             onClick={async () => {
               await navigator.clipboard.writeText(inviteUrl).catch(() => undefined);
               setCopied(true);
-              setTimeout(() => setCopied(false), 1800);
+              if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+              copyTimerRef.current = window.setTimeout(() => {
+                copyTimerRef.current = null;
+                setCopied(false);
+              }, 1800);
             }}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 py-2 text-sm font-bold text-white hover:border-[#ffbe3d]"
           >

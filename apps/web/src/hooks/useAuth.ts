@@ -57,8 +57,8 @@ export function useAuth() {
   }, [bootstrap]);
 
   const login = useCallback(async (username: string, password: string) => {
-    disconnectSocket();
     const res = await authApi.login({ username, password });
+    disconnectSocket();
     if (res.token) {
       setStoredToken(res.token);
       setToken(res.token);
@@ -96,8 +96,8 @@ export function useAuth() {
       avatar?: string;
       cardBack?: CardBackSkin;
     }) => {
-      disconnectSocket();
       const res = await authApi.register(payload);
+      disconnectSocket();
       if (res.token) {
         setStoredToken(res.token);
         setToken(res.token);
@@ -144,7 +144,12 @@ export function useAuth() {
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
-      await authApi.changePassword({ currentPassword, newPassword });
+      const res = await authApi.changePassword({ currentPassword, newPassword });
+      if (res.token) {
+        disconnectSocket();
+        setStoredToken(res.token);
+        setToken(res.token);
+      }
     },
     [],
   );

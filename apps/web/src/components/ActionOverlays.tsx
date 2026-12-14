@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Card, CardColor, SanitizedPlayerSeat } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { usePreferences } from '../lib/preferences.tsx';
@@ -293,6 +293,13 @@ export function Target4Modal({
   const [selectedColor, setSelectedColor] = useState<CardColor | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) {
+      setSelectedColor(null);
+      setSelectedTarget(null);
+    }
+  }, [open]);
+
   if (!open) return null;
   const wheel = darkSide ? DARK_WILD_COLORS : WILD_COLORS;
   const activeColor = selectedColor && selectedColor !== bannedColor ? selectedColor : null;
@@ -355,7 +362,7 @@ export function Target4Modal({
                     <span className="font-bold text-white">{opp.displayName}</span>
                   </div>
                   <span className="rounded-lg bg-black/50 px-2.5 py-1 font-display text-xs font-black text-[#ffbe3d] tabular-nums">
-                    {opp.cardCount} {t('cardsUnit')}
+                    {t('cardsLeft', { count: opp.cardCount })}
                   </span>
                 </button>
               );

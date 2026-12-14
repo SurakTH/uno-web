@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquare, Send, Smile, X } from 'lucide-react';
 import type { ChatMessage, GameLogEntry, SoundboardKey } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
@@ -47,16 +47,27 @@ export function ChatAndEmotes({
   const [tab, setTab] = useState<'chat' | 'log'>('chat');
   const [text, setText] = useState('');
   const [unread, setUnread] = useState(0);
-  const [lastSeenCount, setLastSeenCount] = useState(chat.length);
+  const lastSeenMsgIdRef = useRef<string | null>(chat[chat.length - 1]?.id ?? null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (openDrawer) {
       setUnread(0);
-      setLastSeenCount(chat.length);
-    } else if (chat.length > lastSeenCount) {
-      setUnread(chat.length - lastSeenCount);
+      lastSeenMsgIdRef.current = chat[chat.length - 1]?.id ?? null;
+      if (tab === 'chat') {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }
+      return;
     }
-  }, [chat.length, openDrawer, lastSeenCount]);
+    if (chat.length === 0) return;
+    const seenIdx = lastSeenMsgIdRef.current
+      ? chat.findIndex((m) => m.id === lastSeenMsgIdRef.current)
+      : -1;
+    const newCount = seenIdx === -1 ? chat.length : chat.length - 1 - seenIdx;
+    if (newCount > 0) {
+      setUnread((prev) => Math.max(prev, newCount));
+    }
+  }, [chat, openDrawer, tab]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,6 +139,7 @@ export function ChatAndEmotes({
             </div>
           ))
         )}
+        <div ref={chatEndRef} />
       </div>
 
       {tab === 'chat' && (
@@ -181,7 +193,7 @@ export function ChatAndEmotes({
                     key={emoji}
                     type="button"
                     onClick={() => {
-                      void onSendEmote(emoji);
+                      void onSendEmote(emoji).catch(() => undefined);
                       setOpenEmotes(false);
                     }}
                     className="flex h-9 min-w-9 items-center justify-center rounded-xl px-1.5 text-lg transition-transform hover:scale-125 hover:bg-white/10"
@@ -202,7 +214,7 @@ export function ChatAndEmotes({
                         key={phraseKey}
                         type="button"
                         onClick={() => {
-                          void onSendTaunt(phraseKey);
+                          void onSendTaunt(phraseKey).catch(() => undefined);
                           setOpenEmotes(false);
                         }}
                         className="truncate rounded-xl border border-white/10 bg-white/5 px-2 py-1.5 text-left text-[11px] font-bold text-white transition-colors hover:border-[#ffbe3d] hover:bg-[#ffbe3d]/15"
@@ -225,7 +237,7 @@ export function ChatAndEmotes({
                         key={sb.sound}
                         type="button"
                         onClick={() => {
-                          void onSendSoundboard(sb.sound);
+                          void onSendSoundboard(sb.sound).catch(() => undefined);
                           setOpenEmotes(false);
                         }}
                         className="flex items-center gap-1.5 truncate rounded-xl border border-[#28d4f0]/25 bg-[#28d4f0]/10 px-2 py-1.5 text-left text-[11px] font-bold text-white transition-colors hover:border-[#28d4f0] hover:bg-[#28d4f0]/25"

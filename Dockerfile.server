@@ -11,7 +11,7 @@ RUN npm ci --workspaces --include-workspace-root
 COPY packages/shared packages/shared
 COPY apps/server apps/server
 
-RUN npm run build -w @uno/shared && npm run build -w @uno/server
+RUN npm run build -w @uno/shared && npm run build -w @uno/server && npm prune --omit=dev
 
 FROM node:22-alpine AS runner
 WORKDIR /app

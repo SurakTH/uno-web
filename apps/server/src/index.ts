@@ -13,6 +13,7 @@ import {
 } from './config.js';
 import {
   getLeaderboard,
+  loadAccountById,
   loadServerPolicyOverride,
   loadSession,
   pingRedis,
@@ -26,8 +27,10 @@ import { createRateLimiter } from './rateLimit.js';
 import { attachSocketHandlers } from './socketHandlers.js';
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(cors({ origin: true, credentials: true }));
+const corsOrigin = config.corsOrigins.length > 0 ? config.corsOrigins : true;
+app.use(cors({ origin: corsOrigin, credentials: true }));
 app.use(express.json({ limit: '512kb' }));
 
 const generalApiLimiter = createRateLimiter({
@@ -46,7 +49,7 @@ app.use('/api', (req, res, next) => {
 const httpServer = http.createServer(app);
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
   cors: {
-    origin: true,
+    origin: corsOrigin,
     credentials: true,
   },
 });
@@ -86,7 +89,8 @@ app.get('/api/rooms', async (req, res) => {
     const rooms = await roomManager.listPublicRooms(isAdmin);
     res.json({ rooms });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error('[Server] GET /api/rooms error:', err);
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   }
 });
 
@@ -105,6 +109,11 @@ async function requireAdmin(req: express.Request, res: express.Response): Promis
     res.status(403).json({ error: 'ADMIN_REQUIRED' });
     return false;
   }
+  const account = await loadAccountById(user.id);
+  if (!account) {
+    res.status(401).json({ error: 'SESSION_EXPIRED' });
+    return false;
+  }
   return true;
 }
 
@@ -114,7 +123,8 @@ app.delete('/api/admin/rooms/:code', async (req, res) => {
     const closed = await roomManager.adminCloseRoom(req.params.code);
     res.json({ ok: true, closed });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error('[Server] DELETE /api/admin/rooms error:', err);
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   }
 });
 
@@ -124,7 +134,8 @@ app.post('/api/admin/rooms/cleanup', async (req, res) => {
     const removedCount = await roomManager.adminSweepEmptyRooms();
     res.json({ ok: true, removedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error('[Server] POST /api/admin/rooms/cleanup error:', err);
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   }
 });
 
@@ -211,7 +222,7 @@ app.post('/api/admin/policy/reset', async (req, res) => {
     });
     res.json({ ok: true, policy });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   }
 });
 
@@ -220,7 +231,8 @@ app.get('/api/leaderboard', async (_req, res) => {
     const leaderboard = await getLeaderboard(10);
     res.json({ leaderboard });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error('[Server] GET /api/leaderboard error:', err);
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   }
 });
 
@@ -241,6 +253,12 @@ io.use(async (socket, next) => {
     const user = await loadSession(token);
     if (!user) {
       return next(new Error('SESSION_EXPIRED'));
+    }
+    if (!user.isGuest) {
+      const account = await loadAccountById(user.id);
+      if (!account) {
+        return next(new Error('SESSION_EXPIRED'));
+      }
     }
     socket.data.user = user;
     next();
@@ -263,9 +281,11 @@ httpServer.listen(config.port, () => {
 
 async function shutdown() {
   console.log('[UNO Server] shutting down...');
+  const forceExit = setTimeout(() => process.exit(0), 5000);
+  forceExit.unref();
   roomManager.stopReaper();
-  io.close();
-  httpServer.close();
+  await new Promise<void>((resolve) => io.close(() => resolve()));
+  await new Promise<void>((resolve) => httpServer.close(() => resolve()));
   await redis.quit().catch(() => undefined);
   process.exit(0);
 }

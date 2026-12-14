@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Eraser,
   Globe,
@@ -27,25 +27,56 @@ interface AdminModalProps {
   onPolicyChanged?: () => void;
 }
 
+interface AdminPolicyDraft {
+  allowAvatarUpload: boolean;
+  allowGuestPlay: boolean;
+  maxPublicRooms: string;
+  emptyLobbyTtlSeconds: string;
+  emptyGameTtlSeconds: string;
+  idleRoomTtlSeconds: number;
+}
+
+function toPolicyDraft(p: AdminPolicy): AdminPolicyDraft {
+  return {
+    allowAvatarUpload: p.allowAvatarUpload,
+    allowGuestPlay: p.allowGuestPlay,
+    maxPublicRooms: String(p.maxPublicRooms),
+    emptyLobbyTtlSeconds: String(p.emptyLobbyTtlSeconds),
+    emptyGameTtlSeconds: String(p.emptyGameTtlSeconds),
+    idleRoomTtlSeconds: p.idleRoomTtlSeconds,
+  };
+}
+
 export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }: AdminModalProps) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'rooms' | 'policy' | 'announce'>('rooms');
   const [data, setData] = useState<AdminOverviewResponse | null>(null);
-  const [policyDraft, setPolicyDraft] = useState<AdminPolicy | null>(null);
+  const [policyDraft, setPolicyDraft] = useState<AdminPolicyDraft | null>(null);
   const [announceDraft, setAnnounceDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
-  const loadOverview = useCallback(async () => {
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const loadOverview = useCallback(async (syncDrafts = false) => {
     setLoading(true);
     setError(null);
     try {
       const res = await adminApi.overview();
       setData(res);
-      setPolicyDraft(res.policy);
-      setAnnounceDraft(res.policy.announcement ?? '');
+      if (syncDrafts) {
+        setPolicyDraft(toPolicyDraft(res.policy));
+        setAnnounceDraft(res.policy.announcement ?? '');
+      }
     } catch (err) {
       setError(t((err as Error).message));
     } finally {
@@ -55,21 +86,27 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
 
   useEffect(() => {
     if (open) {
-      void loadOverview();
+      void loadOverview(true);
     }
   }, [open, loadOverview]);
 
   useEffect(() => {
-    if (open && roomsVersion > 0 && !busy) {
-      void loadOverview();
+    if (open && roomsVersion > 0) {
+      void loadOverview(false);
     }
-  }, [open, roomsVersion, busy, loadOverview]);
+  }, [open, roomsVersion, loadOverview]);
 
   if (!open) return null;
 
   const showNotice = (msg: string) => {
     setNotice(msg);
-    setTimeout(() => setNotice(null), 2800);
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setNotice(null);
+    }, 2800);
   };
 
   const handleCloseRoom = async (code: string) => {
@@ -107,14 +144,14 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
       await adminApi.updatePolicy({
         allowAvatarUpload: policyDraft.allowAvatarUpload,
         allowGuestPlay: policyDraft.allowGuestPlay,
-        maxPublicRooms: policyDraft.maxPublicRooms,
-        emptyLobbyTtlSeconds: policyDraft.emptyLobbyTtlSeconds,
-        emptyGameTtlSeconds: policyDraft.emptyGameTtlSeconds,
+        maxPublicRooms: Math.max(1, Math.min(500, Number.parseInt(policyDraft.maxPublicRooms, 10) || 50)),
+        emptyLobbyTtlSeconds: Math.max(5, Math.min(3600, Number.parseInt(policyDraft.emptyLobbyTtlSeconds, 10) || 30)),
+        emptyGameTtlSeconds: Math.max(10, Math.min(7200, Number.parseInt(policyDraft.emptyGameTtlSeconds, 10) || 180)),
         idleRoomTtlSeconds: policyDraft.idleRoomTtlSeconds,
       });
       showNotice(t('adminPolicySaved'));
       onPolicyChanged?.();
-      await loadOverview();
+      await loadOverview(true);
     } catch (err) {
       setError(t((err as Error).message));
     } finally {
@@ -129,7 +166,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
       await adminApi.resetPolicy();
       showNotice(t('adminPolicySaved'));
       onPolicyChanged?.();
-      await loadOverview();
+      await loadOverview(true);
     } catch (err) {
       setError(t((err as Error).message));
     } finally {
@@ -145,7 +182,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
       setAnnounceDraft(msg ?? '');
       showNotice(t('adminPolicySaved'));
       onPolicyChanged?.();
-      await loadOverview();
+      await loadOverview(true);
     } catch (err) {
       setError(t((err as Error).message));
     } finally {
@@ -350,7 +387,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
           {tab === 'policy' && policyDraft && (
             <div className="space-y-3">
               <label className="flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5">
-                <span className="text-sm font-bold text-white">Allow Avatar Upload</span>
+                <span className="text-sm font-bold text-white">{t('adminAllowAvatarUpload')}</span>
                 <input
                   type="checkbox"
                   checked={policyDraft.allowAvatarUpload}
@@ -362,7 +399,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
               </label>
 
               <label className="flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5">
-                <span className="text-sm font-bold text-white">Allow Guest Play</span>
+                <span className="text-sm font-bold text-white">{t('adminAllowGuestPlay')}</span>
                 <input
                   type="checkbox"
                   checked={policyDraft.allowGuestPlay}
@@ -376,7 +413,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
                   <label className="block text-[11px] font-bold text-slate-300">
-                    Max Public Rooms
+                    {t('adminMaxPublicRooms')}
                   </label>
                   <input
                     type="number"
@@ -386,7 +423,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                     onChange={(e) =>
                       setPolicyDraft({
                         ...policyDraft,
-                        maxPublicRooms: Number.parseInt(e.target.value, 10) || 50,
+                        maxPublicRooms: e.target.value,
                       })
                     }
                     className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
@@ -394,7 +431,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                 </div>
                 <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
                   <label className="block text-[11px] font-bold text-slate-300">
-                    Empty Lobby TTL (s)
+                    {t('adminEmptyLobbyTtl')}
                   </label>
                   <input
                     type="number"
@@ -404,7 +441,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                     onChange={(e) =>
                       setPolicyDraft({
                         ...policyDraft,
-                        emptyLobbyTtlSeconds: Number.parseInt(e.target.value, 10) || 30,
+                        emptyLobbyTtlSeconds: e.target.value,
                       })
                     }
                     className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
@@ -412,7 +449,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                 </div>
                 <div className="rounded-2xl border border-white/15 bg-white/5 p-3">
                   <label className="block text-[11px] font-bold text-slate-300">
-                    Empty Game TTL (s)
+                    {t('adminEmptyGameTtl')}
                   </label>
                   <input
                     type="number"
@@ -422,7 +459,7 @@ export function AdminModal({ open, roomsVersion = 0, onClose, onPolicyChanged }:
                     onChange={(e) =>
                       setPolicyDraft({
                         ...policyDraft,
-                        emptyGameTtlSeconds: Number.parseInt(e.target.value, 10) || 180,
+                        emptyGameTtlSeconds: e.target.value,
                       })
                     }
                     className="mt-1.5 w-full rounded-xl border border-white/20 bg-black/45 px-3 py-2 text-base font-bold text-white outline-none focus:border-[#ffbe3d] sm:text-sm"

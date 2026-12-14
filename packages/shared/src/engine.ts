@@ -48,7 +48,38 @@ export function clampRules(
   patch: Partial<HouseRules>,
   base: HouseRules = DEFAULT_HOUSE_RULES,
 ): HouseRules {
-  const merged: HouseRules = { ...base, ...patch };
+  const safePatch = patch && typeof patch === 'object' ? patch : ({} as Partial<HouseRules>);
+
+  const merged: HouseRules = {
+    stackDraw2: Boolean(safePatch.stackDraw2 ?? base.stackDraw2),
+    stackDraw4: Boolean(safePatch.stackDraw4 ?? base.stackDraw4),
+    drawUntilPlayable: Boolean(safePatch.drawUntilPlayable ?? base.drawUntilPlayable),
+    sevenZeroSwap: Boolean(safePatch.sevenZeroSwap ?? base.sevenZeroSwap),
+    multiPlayNumbers: Boolean(safePatch.multiPlayNumbers ?? base.multiPlayNumbers),
+    jumpIn: Boolean(safePatch.jumpIn ?? base.jumpIn),
+    allowAutoPlay: Boolean(safePatch.allowAutoPlay ?? base.allowAutoPlay),
+    botSpeed:
+      safePatch.botSpeed === 'slow' ||
+      safePatch.botSpeed === 'normal' ||
+      safePatch.botSpeed === 'fast'
+        ? safePatch.botSpeed
+        : base.botSpeed,
+    botDelaySeconds: safePatch.botDelaySeconds ?? base.botDelaySeconds,
+    turnTimerSeconds: safePatch.turnTimerSeconds ?? base.turnTimerSeconds,
+    gameMode:
+      safePatch.gameMode === 'team2v2' || safePatch.gameMode === 'ffa'
+        ? safePatch.gameMode
+        : base.gameMode,
+    targetScore: safePatch.targetScore ?? base.targetScore,
+    seriesTargetWins: safePatch.seriesTargetWins ?? base.seriesTargetWins,
+    chaosMode: Boolean(safePatch.chaosMode ?? base.chaosMode),
+    noMercyMode: Boolean(safePatch.noMercyMode ?? base.noMercyMode),
+    flipMode: Boolean(safePatch.flipMode ?? base.flipMode),
+    flipShowOppositeSide: (safePatch.flipShowOppositeSide ?? base.flipShowOppositeSide) !== false,
+    wildTarget4: Boolean(safePatch.wildTarget4 ?? base.wildTarget4),
+    botBanter: (safePatch.botBanter ?? base.botBanter) !== false,
+    startingHandSize: safePatch.startingHandSize ?? base.startingHandSize,
+  };
 
   // startingHandSize: 2..12
   const rawHand = Number(merged.startingHandSize);
@@ -75,39 +106,39 @@ export function clampRules(
   // seriesTargetWins: 0 | 2 | 3 (mutually exclusive with targetScore > 0)
   const rawSeries = Number(merged.seriesTargetWins ?? 0);
   let seriesTargetWins: SeriesTargetWins = rawSeries === 2 ? 2 : rawSeries === 3 ? 3 : 0;
-  if (patch.seriesTargetWins === 2 || patch.seriesTargetWins === 3) {
+  if (safePatch.seriesTargetWins === 2 || safePatch.seriesTargetWins === 3) {
     merged.targetScore = 0;
-  } else if (patch.targetScore !== undefined && merged.targetScore > 0) {
+  } else if (safePatch.targetScore !== undefined && merged.targetScore > 0) {
     seriesTargetWins = 0;
   } else if (merged.targetScore > 0) {
     seriesTargetWins = 0;
   }
   merged.seriesTargetWins = seriesTargetWins;
 
-  merged.wildTarget4 = Boolean(merged.wildTarget4);
-  merged.botBanter = merged.botBanter !== false;
-  merged.flipShowOppositeSide = merged.flipShowOppositeSide !== false;
-
   // botDelaySeconds (0.5..10.0) & botSpeed sync
-  if (patch.botDelaySeconds !== undefined) {
-    const rawDelay = Number(patch.botDelaySeconds);
+  if (safePatch.botDelaySeconds !== undefined) {
+    const rawDelay = Number(safePatch.botDelaySeconds);
     const clamped = Number.isFinite(rawDelay)
       ? Math.max(0.5, Math.min(10, Math.round(rawDelay * 10) / 10))
       : 3;
     merged.botDelaySeconds = clamped;
     merged.botSpeed = clamped <= 2 ? 'fast' : clamped >= 4 ? 'slow' : 'normal';
-  } else if (patch.botSpeed !== undefined) {
+  } else if (
+    safePatch.botSpeed === 'slow' ||
+    safePatch.botSpeed === 'normal' ||
+    safePatch.botSpeed === 'fast'
+  ) {
     merged.botDelaySeconds =
-      patch.botSpeed === 'fast' ? 1.5 : patch.botSpeed === 'slow' ? 4.5 : 3;
+      safePatch.botSpeed === 'fast' ? 1.5 : safePatch.botSpeed === 'slow' ? 4.5 : 3;
   } else if (merged.botDelaySeconds === undefined) {
     merged.botDelaySeconds =
       merged.botSpeed === 'fast' ? 1.5 : merged.botSpeed === 'slow' ? 4.5 : 3;
   }
 
   // Mutually exclusive special deck modes
-  if (patch.flipMode === true) {
+  if (safePatch.flipMode === true) {
     merged.noMercyMode = false;
-  } else if (patch.noMercyMode === true) {
+  } else if (safePatch.noMercyMode === true) {
     merged.flipMode = false;
   }
   merged.flipMode = Boolean(merged.flipMode && !merged.noMercyMode);
@@ -222,7 +253,12 @@ function classifyTimelineEvent(log: GameLogEntry | undefined, turn: number): Mat
   else if (k === 'player_eliminated') kind = 'ko';
   else if (k === 'player_won' || k === 'player_won_mercy') kind = 'win';
   else if (
-    (k === 'drew_penalty' || k === 'challenge_lost' || k === 'played_draw2_hit' || k === 'played_draw5_hit') &&
+    (k === 'drew_penalty' ||
+      k === 'accepted_wild4' ||
+      k === 'challenge_won' ||
+      k === 'challenge_lost' ||
+      k === 'played_draw2_hit' ||
+      k === 'played_draw5_hit') &&
     Number(log.params?.count ?? 0) >= 4
   ) {
     kind = 'draw_hit';
@@ -310,8 +346,10 @@ function applyMercyEliminations(
   let sfx = result.sfx;
   let log = result.log;
   let eliminatedSomeone = false;
+  const preClearHands = new Map<string, Card[]>();
 
   for (const p of players) {
+    preClearHands.set(p.id, p.hand);
     if (!p.eliminated && p.hand.length >= 25) {
       p.eliminated = true;
       p.calledUno = false;
@@ -325,13 +363,15 @@ function applyMercyEliminations(
   }
 
   if (!eliminatedSomeone) {
-    return result;
+    return finalizeTurnTracking(result);
   }
 
   // Ensure currentPlayerIndex points to an active player
   let currentPlayerIndex = game.currentPlayerIndex;
+  let turnAdvanced = false;
   if (players[currentPlayerIndex]?.eliminated) {
     currentPlayerIndex = nextActivePlayerIndex(players, currentPlayerIndex, game.direction, 1);
+    turnAdvanced = true;
   }
 
   const survivors = players.filter((p) => !p.eliminated);
@@ -340,9 +380,9 @@ function applyMercyEliminations(
 
   if (rules.gameMode === 'team2v2') {
     const aliveTeams = new Set(survivors.map((p) => p.team).filter(Boolean));
-    if (aliveTeams.size <= 1 && survivors.length > 0) {
+    if (aliveTeams.size <= 1) {
       shouldFinish = true;
-      winner = survivors[0];
+      winner = survivors[0] ?? players[0];
     }
   } else if (survivors.length <= 1) {
     shouldFinish = true;
@@ -350,7 +390,11 @@ function applyMercyEliminations(
   }
 
   if (shouldFinish && winner) {
-    const scoring = computeWinScoring(players, winner, rules);
+    const scoringPlayers = players.map((p) => ({
+      ...p,
+      hand: preClearHands.get(p.id) ?? p.hand,
+    }));
+    const scoring = computeWinScoring(scoringPlayers, winner, rules);
     const winLog = makeLog('player_won_mercy', { player: winner.displayName });
     return finalizeTurnTracking({
       players,
@@ -359,6 +403,8 @@ function applyMercyEliminations(
         phase: 'finished',
         drawPile,
         currentPlayerIndex,
+        hasDrawnThisTurn: false,
+        lastDrawnCardId: null,
         pendingDraw: 0,
         pendingDrawType: null,
         unoVulnerablePlayerId: null,
@@ -380,6 +426,8 @@ function applyMercyEliminations(
       ...game,
       drawPile,
       currentPlayerIndex,
+      hasDrawnThisTurn: turnAdvanced ? false : game.hasDrawnThisTurn,
+      lastDrawnCardId: turnAdvanced ? null : game.lastDrawnCardId,
       unoVulnerablePlayerId,
       lastActionSummary: log ?? game.lastActionSummary,
     },
@@ -532,7 +580,7 @@ function applyChaosTick(
   rng: () => number,
 ): EngineResult {
   if (!rules.chaosMode || result.game.phase !== 'playing') {
-    return result;
+    return finalizeTurnTracking(result);
   }
 
   let { players, game } = result;
@@ -602,6 +650,12 @@ function applyChaosTick(
           }
         }
       }
+      if (game.unoVulnerablePlayerId) {
+        const vuln = players.find((p) => p.id === game.unoVulnerablePlayerId);
+        if (!vuln || vuln.eliminated || vuln.hand.length !== 1 || vuln.calledUno) {
+          game = { ...game, unoVulnerablePlayerId: null };
+        }
+      }
       log = makeLog('disruption_gift_card');
       evType = 'gift_card';
     } else {
@@ -616,9 +670,18 @@ function applyChaosTick(
         drawPile = drawnRes.drawPile;
         discardPile = drawnRes.discardPile;
         p.hand.push(...drawnRes.drawn);
-        p.calledUno = false;
+        if (drawnRes.drawn.length > 0) {
+          p.calledUno = false;
+        }
       }
-      game = { ...game, drawPile, discardPile, reshuffleSeq };
+      let unoVulnerablePlayerId = game.unoVulnerablePlayerId;
+      if (unoVulnerablePlayerId) {
+        const vuln = players.find((p) => p.id === unoVulnerablePlayerId);
+        if (!vuln || vuln.eliminated || vuln.hand.length !== 1 || vuln.calledUno) {
+          unoVulnerablePlayerId = null;
+        }
+      }
+      game = { ...game, drawPile, discardPile, reshuffleSeq, unoVulnerablePlayerId };
       log = makeLog('disruption_draw_all');
       evType = 'chaos_draw_all';
     }
@@ -884,6 +947,19 @@ export function playCard(
     throw new Error('Card is not playable right now');
   }
 
+  const bannedColor =
+    gameInput.activeDisruption?.type === 'ban_color'
+      ? gameInput.activeDisruption.bannedColor
+      : undefined;
+  if (chosenColor !== undefined) {
+    if (!CARD_COLORS.includes(chosenColor)) {
+      throw new Error('Invalid color');
+    }
+    if (bannedColor && chosenColor === bannedColor) {
+      throw new Error('COLOR_BANNED');
+    }
+  }
+
   const players = clonePlayers(playersInput);
   const playerIdx = gameInput.currentPlayerIndex;
   const player = players[playerIdx];
@@ -928,9 +1004,11 @@ export function playCard(
   let nextIdx = playerIdx;
   let pendingWildCardId: string | null = null;
   let pendingWildWasBluff = false;
-  let wild4PlayerId: string | null = gameInput.wild4PlayerId;
-  let wild4Bluff = gameInput.wild4Bluff;
+  let wild4PlayerId: string | null = card.value === 'wild4' ? gameInput.wild4PlayerId : null;
+  let wild4Bluff = card.value === 'wild4' ? gameInput.wild4Bluff : false;
   let wild4CanChallenge = false;
+  const wasCalledUno = player.calledUno;
+  const drawMult = gameInput.activeDisruption?.type === 'double_draw' ? 2 : 1;
   let unoVulnerablePlayerId: string | null = null;
   let winnerId: string | null = null;
   let sfx = 'play';
@@ -1009,7 +1087,10 @@ export function playCard(
     }
     const newTop = discardPile[discardPile.length - 1];
     if (newTop && newTop.color !== 'wild') {
-      activeColor = newTop.color;
+      activeColor =
+        bannedColor && newTop.color === bannedColor
+          ? (CARD_COLORS.find((c) => c !== bannedColor) ?? 'red')
+          : newTop.color;
     }
     nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
     sfx = 'flip';
@@ -1074,8 +1155,12 @@ export function playCard(
         log,
       });
     }
+    if (player.hand.length === 1 && wasCalledUno) {
+      player.calledUno = true;
+    } else if (player.hand.length !== 1) {
+      player.calledUno = false;
+    }
     unoVulnerablePlayerId = player.hand.length === 1 && !player.calledUno ? player.id : null;
-    if (player.hand.length !== 1) player.calledUno = false;
     nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
     sfx = 'combo';
     log = makeLog('played_discard_all', {
@@ -1093,12 +1178,14 @@ export function playCard(
       log = makeLog('played_draw2_stack', { player: player.displayName, total: pendingDraw });
     } else {
       const victimIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
-      const res = drawCardsFromPiles(drawPile, discardPile, pendingDraw, rng);
+      const res = drawCardsFromPiles(drawPile, discardPile, pendingDraw * drawMult, rng);
       if (res.reshuffled) reshuffleSeq += 1;
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
-      players[victimIdx].calledUno = false;
+      if (res.drawn.length > 0) {
+        players[victimIdx].calledUno = false;
+      }
       biggestDrawHit = recordBiggestDrawHit(
         biggestDrawHit,
         players[victimIdx].displayName,
@@ -1123,12 +1210,14 @@ export function playCard(
       log = makeLog('played_draw5_stack', { player: player.displayName, total: pendingDraw });
     } else {
       const victimIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
-      const res = drawCardsFromPiles(drawPile, discardPile, pendingDraw, rng);
+      const res = drawCardsFromPiles(drawPile, discardPile, pendingDraw * drawMult, rng);
       if (res.reshuffled) reshuffleSeq += 1;
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
-      players[victimIdx].calledUno = false;
+      if (res.drawn.length > 0) {
+        players[victimIdx].calledUno = false;
+      }
       biggestDrawHit = recordBiggestDrawHit(
         biggestDrawHit,
         players[victimIdx].displayName,
@@ -1158,7 +1247,10 @@ export function playCard(
   } else if (card.value === 'wild4') {
     sfx = 'penalty';
     const wasBluff = handBeforePlay.some(
-      (c) => c.id !== card.id && c.color === previousActiveColor,
+      (c) =>
+        c.id !== card.id &&
+        c.color === previousActiveColor &&
+        (!bannedColor || c.color !== bannedColor),
     );
     const isInitialWild4 = gameInput.pendingDraw === 0;
     wild4PlayerId = player.id;
@@ -1184,11 +1276,26 @@ export function playCard(
       log = makeLog('choosing_color', { player: player.displayName });
     }
   } else if (card.value === 'wild_target4') {
-    sfx = 'wild';
-    phase = 'awaiting_target4';
-    pendingWildCardId = card.id;
-    nextIdx = playerIdx;
-    log = makeLog('choosing_target4', { player: player.displayName });
+    const hasTarget = players.some((p) => p.id !== player.id && !p.eliminated);
+    if (!hasTarget) {
+      sfx = 'action';
+      if (chosenColor) {
+        activeColor = chosenColor;
+        nextIdx = nextActivePlayerIndex(players, playerIdx, direction, 1);
+        log = makeLog('played_wild', { player: player.displayName, color: chosenColor });
+      } else {
+        phase = 'awaiting_wild_color';
+        pendingWildCardId = card.id;
+        nextIdx = playerIdx;
+        log = makeLog('choosing_color', { player: player.displayName });
+      }
+    } else {
+      sfx = 'wild';
+      phase = 'awaiting_target4';
+      pendingWildCardId = card.id;
+      nextIdx = playerIdx;
+      log = makeLog('choosing_target4', { player: player.displayName });
+    }
   } else if (card.value === 'wild5' || card.value === 'wild6' || card.value === 'wild10') {
     const addAmt = card.value === 'wild5' ? 5 : card.value === 'wild6' ? 6 : 10;
     sfx = 'penalty';
@@ -1306,6 +1413,7 @@ export function chooseWildColor(
   rules: HouseRules,
   playerId: string,
   color: CardColor,
+  rng: () => number = Math.random,
 ): EngineResult {
   if (gameInput.phase !== 'awaiting_wild_color') {
     throw new Error('Not awaiting wild color');
@@ -1357,22 +1465,26 @@ export function chooseWildColor(
           })
         : makeLog('played_wild', { player: current.displayName, color });
 
-  return finalizeTurnTracking({
-    players,
-    game: {
-      ...gameInput,
-      phase,
-      activeColor: color,
-      currentPlayerIndex: nextIdx,
-      pendingWildCardId: null,
-      pendingWildWasBluff: false,
-      turnSeq: gameInput.turnSeq + 1,
-      turnDeadlineMs: computeDeadline(rules),
-      lastActionSummary: log,
+  return applyChaosTick(
+    {
+      players,
+      game: {
+        ...gameInput,
+        phase,
+        activeColor: color,
+        currentPlayerIndex: nextIdx,
+        pendingWildCardId: null,
+        pendingWildWasBluff: false,
+        turnSeq: gameInput.turnSeq + 1,
+        turnDeadlineMs: computeDeadline(rules),
+        lastActionSummary: log,
+      },
+      sfx: 'action',
+      log,
     },
-    sfx: 'action',
-    log,
-  });
+    rules,
+    rng,
+  );
 }
 
 export function chooseTarget4(
@@ -1415,7 +1527,9 @@ export function chooseTarget4(
 
   const target = players[targetIdx];
   target.hand.push(...drawRes.drawn);
-  target.calledUno = false;
+  if (drawRes.drawn.length > 0) {
+    target.calledUno = false;
+  }
 
   const roundStats = cloneRoundStats(players, gameInput.roundStats);
   roundStats[current.id].penaltiesDealt += drawRes.drawn.length;
@@ -1473,6 +1587,7 @@ export function chooseSwapTarget(
   rules: HouseRules,
   playerId: string,
   targetPlayerId: string,
+  rng: () => number = Math.random,
 ): EngineResult {
   if (gameInput.phase !== 'awaiting_swap_target') {
     throw new Error('Not awaiting swap target');
@@ -1506,21 +1621,25 @@ export function chooseSwapTarget(
   const roundStats = cloneRoundStats(players, gameInput.roundStats);
   syncMaxHandSizes(players, roundStats);
 
-  return finalizeTurnTracking({
-    players,
-    game: {
-      ...gameInput,
-      phase: 'playing',
-      currentPlayerIndex: nextIdx,
-      unoVulnerablePlayerId: null,
-      roundStats,
-      turnSeq: gameInput.turnSeq + 1,
-      turnDeadlineMs: computeDeadline(rules),
-      lastActionSummary: log,
+  return applyChaosTick(
+    {
+      players,
+      game: {
+        ...gameInput,
+        phase: 'playing',
+        currentPlayerIndex: nextIdx,
+        unoVulnerablePlayerId: null,
+        roundStats,
+        turnSeq: gameInput.turnSeq + 1,
+        turnDeadlineMs: computeDeadline(rules),
+        lastActionSummary: log,
+      },
+      sfx: 'action',
+      log,
     },
-    sfx: 'action',
-    log,
-  });
+    rules,
+    rng,
+  );
 }
 
 export function respondToWild4(
@@ -1558,7 +1677,9 @@ export function respondToWild4(
     drawPile = res.drawPile;
     discardPile = res.discardPile;
     players[victimIdx].hand.push(...res.drawn);
-    players[victimIdx].calledUno = false;
+    if (res.drawn.length > 0) {
+      players[victimIdx].calledUno = false;
+    }
     biggestDrawHit = recordBiggestDrawHit(
       biggestDrawHit,
       players[victimIdx].displayName,
@@ -1581,7 +1702,9 @@ export function respondToWild4(
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[culpritIdx].hand.push(...res.drawn);
-      players[culpritIdx].calledUno = false;
+      if (res.drawn.length > 0) {
+        players[culpritIdx].calledUno = false;
+      }
       biggestDrawHit = recordBiggestDrawHit(
         biggestDrawHit,
         players[culpritIdx].displayName,
@@ -1607,7 +1730,9 @@ export function respondToWild4(
       drawPile = res.drawPile;
       discardPile = res.discardPile;
       players[victimIdx].hand.push(...res.drawn);
-      players[victimIdx].calledUno = false;
+      if (res.drawn.length > 0) {
+        players[victimIdx].calledUno = false;
+      }
       biggestDrawHit = recordBiggestDrawHit(
         biggestDrawHit,
         players[victimIdx].displayName,
@@ -1624,30 +1749,34 @@ export function respondToWild4(
   syncMaxHandSizes(players, roundStats);
 
   return applyMercyEliminations(
-    {
-      players,
-      game: {
-        ...gameInput,
-        phase: 'playing',
-        drawPile,
-        discardPile,
-        reshuffleSeq,
-        roundStats,
-        biggestDrawHit,
-        currentPlayerIndex: nextIdx,
-        pendingDraw: 0,
-        pendingDrawType: null,
-        wild4PlayerId: null,
-        wild4Bluff: false,
-        wild4CanChallenge: false,
-        unoVulnerablePlayerId: null,
-        turnSeq: gameInput.turnSeq + 1,
-        turnDeadlineMs: computeDeadline(rules),
-        lastActionSummary: log,
+    applyChaosTick(
+      {
+        players,
+        game: {
+          ...gameInput,
+          phase: 'playing',
+          drawPile,
+          discardPile,
+          reshuffleSeq,
+          roundStats,
+          biggestDrawHit,
+          currentPlayerIndex: nextIdx,
+          pendingDraw: 0,
+          pendingDrawType: null,
+          wild4PlayerId: null,
+          wild4Bluff: false,
+          wild4CanChallenge: false,
+          unoVulnerablePlayerId: null,
+          turnSeq: gameInput.turnSeq + 1,
+          turnDeadlineMs: computeDeadline(rules),
+          lastActionSummary: log,
+        },
+        sfx,
+        log,
       },
-      sfx,
-      log,
-    },
+      rules,
+      rng,
+    ),
     rules,
     rng,
   );
@@ -1685,7 +1814,9 @@ export function drawCard(
     );
     if (res.reshuffled) reshuffleSeq += 1;
     player.hand.push(...res.drawn);
-    player.calledUno = false;
+    if (res.drawn.length > 0) {
+      player.calledUno = false;
+    }
     syncMaxHandSizes(players, roundStats);
     const biggestDrawHit = recordBiggestDrawHit(
       gameInput.biggestDrawHit,
@@ -1738,25 +1869,33 @@ export function drawCard(
     // Deck completely exhausted — pass turn gracefully
     const nextIdx = nextActivePlayerIndex(players, playerIdx, gameInput.direction, 1);
     const log = makeLog('deck_empty_pass', { player: player.displayName });
-    return finalizeTurnTracking({
-      players,
-      game: {
-        ...gameInput,
-        drawPile: res.drawPile,
-        discardPile: res.discardPile,
-        reshuffleSeq,
-        roundStats,
-        currentPlayerIndex: nextIdx,
-        hasDrawnThisTurn: false,
-        lastDrawnCardId: null,
-        unoVulnerablePlayerId: null,
-        turnSeq: gameInput.turnSeq + 1,
-        turnDeadlineMs: computeDeadline(rules),
-        lastActionSummary: log,
-      },
-      sfx: 'draw',
-      log,
-    });
+    return applyMercyEliminations(
+      applyChaosTick(
+        {
+          players,
+          game: {
+            ...gameInput,
+            drawPile: res.drawPile,
+            discardPile: res.discardPile,
+            reshuffleSeq,
+            roundStats,
+            currentPlayerIndex: nextIdx,
+            hasDrawnThisTurn: false,
+            lastDrawnCardId: null,
+            unoVulnerablePlayerId: null,
+            turnSeq: gameInput.turnSeq + 1,
+            turnDeadlineMs: computeDeadline(rules),
+            lastActionSummary: log,
+          },
+          sfx: 'draw',
+          log,
+        },
+        rules,
+        rng,
+      ),
+      rules,
+      rng,
+    );
   }
 
   const drawnCard = res.drawn[res.drawn.length - 1];
@@ -1769,9 +1908,11 @@ export function drawCard(
     gameInput.activeDisruption?.type === 'ban_color'
       ? gameInput.activeDisruption.bannedColor
       : undefined;
-  const isPlayable =
-    !(bannedColor && drawnCard.color === bannedColor) &&
-    canPlayCardOnTop(drawnCard, topCard, gameInput.activeColor);
+  const playableDrawn = res.drawn.filter(
+    (c) => !(bannedColor && c.color === bannedColor) && canPlayCardOnTop(c, topCard, gameInput.activeColor),
+  );
+  const playableCard = playableDrawn[playableDrawn.length - 1] ?? null;
+  const isPlayable = playableCard !== null;
 
   if (rules.drawUntilPlayable) {
     const log = makeLog('drew_card', { player: player.displayName });
@@ -1786,7 +1927,7 @@ export function drawCard(
           roundStats,
           currentPlayerIndex: playerIdx,
           hasDrawnThisTurn: false,
-          lastDrawnCardId: isPlayable ? drawnCard.id : null,
+          lastDrawnCardId: playableCard ? playableCard.id : null,
           unoVulnerablePlayerId: null,
           turnSeq: gameInput.turnSeq + 1,
           turnDeadlineMs: computeDeadline(rules),
@@ -1801,7 +1942,7 @@ export function drawCard(
   }
 
   // Classic: draw 1, play immediately if playable, otherwise auto-pass
-  if (isPlayable) {
+  if (isPlayable && playableCard) {
     const log = makeLog('drew_playable', { player: player.displayName });
     return applyMercyEliminations(
       {
@@ -1814,7 +1955,7 @@ export function drawCard(
           roundStats,
           currentPlayerIndex: playerIdx,
           hasDrawnThisTurn: true,
-          lastDrawnCardId: drawnCard.id,
+          lastDrawnCardId: playableCard.id,
           unoVulnerablePlayerId: null,
           turnSeq: gameInput.turnSeq + 1,
           turnDeadlineMs: computeDeadline(rules),
@@ -2137,9 +2278,9 @@ export function jumpInCard(
   const roundStats = cloneRoundStats(res.players, res.game.roundStats);
   roundStats[playerId].jumpIns += 1;
   res.game.roundStats = roundStats;
-  if (res.game.phase === 'finished') {
+  if (res.game.phase === 'finished' && res.game.winnerId === playerId) {
     res.game.wonByJumpIn = true;
-  } else {
+  } else if (res.game.phase !== 'finished') {
     const log = makeLog('played_jump_in', {
       player: jumper.displayName,
       color: card.color,
@@ -2167,16 +2308,29 @@ export function callUno(
     throw new Error('Player not found');
   }
   const player = players[idx];
+  if (player.calledUno) {
+    throw new Error('UNO_ALREADY_CALLED');
+  }
   const isCurrentTurn = gameInput.currentPlayerIndex === idx;
-  const isCurrentTurnPreCall = isCurrentTurn && player.hand.length === 2;
+  const bannedColor =
+    gameInput.activeDisruption?.type === 'ban_color'
+      ? gameInput.activeDisruption.bannedColor
+      : undefined;
+  const canPreCallWild4Stack =
+    gameInput.phase === 'awaiting_wild4_response' &&
+    Boolean(rules && getPlayableCardIds(playersInput, gameInput, rules, playerId).length > 0);
+  const isCurrentTurnPreCall =
+    isCurrentTurn &&
+    player.hand.length === 2 &&
+    (gameInput.phase === 'playing' || canPreCallWild4Stack);
   const isPostCall = player.hand.length === 1 && !player.calledUno;
 
   let isComboPreCall = false;
-  if (rules?.multiPlayNumbers && isCurrentTurn && player.hand.length >= 2) {
+  if (rules?.multiPlayNumbers && isCurrentTurn && gameInput.phase === 'playing' && player.hand.length >= 2) {
     const playable = new Set(getPlayableCardIds(playersInput, gameInput, rules, playerId));
     const countsByVal = new Map<string, Card[]>();
     for (const c of player.hand) {
-      if (isNumberCard(c)) {
+      if (isNumberCard(c) && (!bannedColor || c.color !== bannedColor)) {
         const list = countsByVal.get(c.value) ?? [];
         list.push(c);
         countsByVal.set(c.value, list);
@@ -2190,7 +2344,21 @@ export function callUno(
     }
   }
 
-  if (!isCurrentTurnPreCall && !isPostCall && !isComboPreCall) {
+  let isDiscardAllPreCall = false;
+  if (rules?.noMercyMode && isCurrentTurn && gameInput.phase === 'playing' && player.hand.length >= 2) {
+    const playable = new Set(getPlayableCardIds(playersInput, gameInput, rules, playerId));
+    for (const c of player.hand) {
+      if (c.value === 'discard_all' && playable.has(c.id)) {
+        const remaining = player.hand.filter((x) => x.color !== c.color);
+        if (remaining.length === 1) {
+          isDiscardAllPreCall = true;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!isCurrentTurnPreCall && !isPostCall && !isComboPreCall && !isDiscardAllPreCall) {
     throw new Error('Cannot call UNO right now');
   }
 
@@ -2235,7 +2403,7 @@ export function catchUno(
   const players = clonePlayers(playersInput);
   const catcher = players.find((p) => p.id === catcherId);
   const target = players.find((p) => p.id === targetPlayerId);
-  if (!catcher || !target) {
+  if (!catcher || !target || catcher.eliminated) {
     throw new Error('Player not found');
   }
   if (target.hand.length !== 1 || target.calledUno) {
@@ -2324,6 +2492,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     const rawTop = g.discardPile[g.discardPile.length - 1];
     const rawPrev = g.discardPile.length >= 2 ? g.discardPile[g.discardPile.length - 2] : null;
     const drawTop = g.drawPile.length > 0 ? g.drawPile[g.drawPile.length - 1] : null;
+    const isViewerTurn = !isSpectator && room.players[g.currentPlayerIndex]?.id === viewerId;
 
     sanitizedGame = {
       phase: g.phase,
@@ -2339,7 +2508,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       flipSide: g.flipSide ?? 'light',
       flipSeq: g.flipSeq ?? 0,
       hasDrawnThisTurn: g.hasDrawnThisTurn,
-      lastDrawnCardId: g.lastDrawnCardId,
+      lastDrawnCardId: isViewerTurn ? g.lastDrawnCardId : null,
       wild4PlayerId: g.wild4PlayerId,
       wild4CanChallenge: g.wild4CanChallenge,
       unoVulnerablePlayerId: g.unoVulnerablePlayerId,

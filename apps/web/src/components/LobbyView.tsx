@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   Bot,
@@ -77,11 +77,25 @@ export function LobbyView({
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [passwordDraft, setPasswordDraft] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'mode' | 'rules' | 'chat'>('mode');
   const [editingName, setEditingName] = useState(room.name);
   const [forceClicks, setForceClicks] = useState(0);
   const [nudgedIds, setNudgedIds] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setEditingName(room.name);
+  }, [room.name]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   // Local draft strings for smooth numeric typing before blur/enter commit
   const [handDraft, setHandDraft] = useState(String(room.rules.startingHandSize));
@@ -123,7 +137,18 @@ export function LobbyView({
   const copyText = async (text: string, mode: 'code' | 'link') => {
     await navigator.clipboard.writeText(text).catch(() => undefined);
     setCopiedMode(mode);
-    setTimeout(() => setCopiedMode(null), 1800);
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedMode(null);
+    }, 1800);
+  };
+
+  const runLobbyAction = (p: Promise<unknown>) => {
+    setError(null);
+    void p.catch((err: unknown) => {
+      setError(t((err as Error)?.message || 'REQUEST_FAILED'));
+    });
   };
 
   const inviteUrl = `${window.location.origin}/room/${room.code}${
@@ -482,7 +507,7 @@ export function LobbyView({
                 <>
                   <button
                     type="button"
-                    onClick={() => void onUpdateVisibility(!room.isPublic)}
+                    onClick={() => runLobbyAction(onUpdateVisibility(!room.isPublic))}
                     className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#28d4f0]"
                   >
                     {room.isPublic ? <Globe className="h-3 w-3 text-[#28d4f0]" /> : <Lock className="h-3 w-3 text-[#ffbe3d]" />}
@@ -492,6 +517,7 @@ export function LobbyView({
                     type="button"
                     onClick={() => {
                       setPasswordDraft('');
+                      setPasswordError(null);
                       setPasswordModalOpen(true);
                     }}
                     className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
@@ -545,7 +571,7 @@ export function LobbyView({
                   {isHost && room.players.length >= 2 && (
                     <button
                       type="button"
-                      onClick={() => void onShuffleSeats()}
+                      onClick={() => runLobbyAction(onShuffleSeats())}
                       className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-slate-200 whitespace-nowrap hover:border-[#ffbe3d]"
                     >
                       <Shuffle className="h-3 w-3" />
@@ -567,7 +593,7 @@ export function LobbyView({
                     </select>
                     <button
                       type="button"
-                      onClick={() => void onAddBot(botDiff)}
+                      onClick={() => runLobbyAction(onAddBot(botDiff))}
                       className="flex items-center gap-1 rounded-xl border border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] px-3 py-1.5 font-display text-xs font-black text-white whitespace-nowrap shadow transition-transform hover:scale-105"
                     >
                       <Bot className="h-3.5 w-3.5" />
@@ -1155,12 +1181,20 @@ export function LobbyView({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void onUpdatePassword(passwordDraft).then(() => setPasswordModalOpen(false));
+              setPasswordError(null);
+              void onUpdatePassword(passwordDraft)
+                .then(() => setPasswordModalOpen(false))
+                .catch((err: unknown) => setPasswordError(t((err as Error)?.message || 'REQUEST_FAILED')));
             }}
             className="w-full max-w-sm rounded-3xl border-2 border-[#ffbe3d]/60 bg-[#10131e] p-6 shadow-2xl"
           >
             <h3 className="font-display text-lg font-black text-white">{t('setPasswordTitle')}</h3>
             <p className="mt-1 text-xs text-slate-300">{t('setPasswordDesc')}</p>
+            {passwordError && (
+              <div className="mt-2 rounded-xl border border-red-400/50 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-200">
+                {passwordError}
+              </div>
+            )}
             <input
               type="text"
               name="uno-room-pin"
@@ -1190,7 +1224,10 @@ export function LobbyView({
                 <button
                   type="button"
                   onClick={() => {
-                    void onUpdatePassword('').then(() => setPasswordModalOpen(false));
+                    setPasswordError(null);
+                    void onUpdatePassword('')
+                      .then(() => setPasswordModalOpen(false))
+                      .catch((err: unknown) => setPasswordError(t((err as Error)?.message || 'REQUEST_FAILED')));
                   }}
                   className="flex-1 rounded-xl bg-red-600/80 py-2 text-xs font-bold text-white hover:bg-red-500"
                 >

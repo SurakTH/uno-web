@@ -7,6 +7,8 @@ export interface VictoryCardParams {
   modeLabel: string;
   points: number;
   players: SanitizedPlayerSeat[];
+  targetScore?: number;
+  seriesTargetWins?: number;
   awards: MatchAward[];
   awardLabelFn: (id: MatchAward['id']) => string;
   titleLabel: string;
@@ -112,8 +114,16 @@ export async function generateVictoryCardBlob(params: VictoryCardParams): Promis
   ctx.font = '700 15px sans-serif';
   ctx.fillText('STANDINGS', 68, 294);
 
+  const isSeriesMode = params.seriesTargetWins === 2 || params.seriesTargetWins === 3;
+  const targetScore = params.targetScore ?? 0;
   const top4 = [...params.players]
-    .sort((a, b) => (a.cardCount - b.cardCount) || (b.score - a.score))
+    .sort((a, b) =>
+      isSeriesMode
+        ? (b.seriesWins ?? 0) - (a.seriesWins ?? 0)
+        : targetScore > 0
+          ? b.score - a.score
+          : (a.cardCount - b.cardCount) || (b.score - a.score),
+    )
     .slice(0, 4);
 
   top4.forEach((p, idx) => {
@@ -129,7 +139,12 @@ export async function generateVictoryCardBlob(params: VictoryCardParams): Promis
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(p.score > 0 ? `${p.score} pts` : `${p.cardCount} cards`, 434, y - 2);
+    const rightText = isSeriesMode
+      ? `${p.seriesWins ?? 0}/${params.seriesTargetWins} W`
+      : targetScore > 0
+        ? `${p.score} pts`
+        : `${p.cardCount} cards`;
+    ctx.fillText(rightText, 434, y - 2);
     ctx.textAlign = 'left';
   });
 

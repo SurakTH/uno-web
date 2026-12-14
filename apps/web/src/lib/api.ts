@@ -82,7 +82,7 @@ export const authApi = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   changePassword: (payload: { currentPassword: string; newPassword: string }) =>
-    request<{ ok: boolean }>('/api/auth/change-password', {
+    request<{ ok: boolean; token?: string }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

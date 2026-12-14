@@ -44,6 +44,7 @@ function simulateGame(difficulties: BotDifficulty[], rules: HouseRules, seedStar
     const current = state.players[state.game.currentPlayerIndex];
     const diff = current.botDifficulty ?? 'medium';
     const decision = decideBotMove(state.players, state.game, rules, current.id, diff, rng);
+    if (!decision) break;
 
     if (decision.type === 'play_card') {
       if (decision.callUnoFirst && current.hand.length === 2) {

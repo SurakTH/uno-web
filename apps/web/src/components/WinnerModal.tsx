@@ -94,6 +94,8 @@ export function WinnerModal({
         modeLabel: gameMode === 'team2v2' ? '2v2 TEAM' : 'FREE FOR ALL',
         points: lastRoundPoints,
         players,
+        targetScore,
+        seriesTargetWins,
         awards: matchAwards,
         awardLabelFn: (id) => t(id),
         titleLabel: t('winnerTitle'),
@@ -209,9 +211,11 @@ export function WinnerModal({
                     )}
                   </div>
                   <span className="tabular-nums rounded-lg bg-white px-2 py-0.5 text-xs font-black text-[#0b0d12]">
-                    {targetScore > 0
-                      ? `${p.score} / ${targetScore}`
-                      : t('cardsLeft', { count: p.cardCount })}
+                    {isSeriesMode
+                      ? `${p.seriesWins ?? 0} / ${seriesTargetWins}`
+                      : targetScore > 0
+                        ? `${p.score} / ${targetScore}`
+                        : t('cardsLeft', { count: p.cardCount })}
                   </span>
                 </div>
                 {targetScore > 0 && gameMode === 'ffa' && (

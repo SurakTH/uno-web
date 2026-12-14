@@ -21,7 +21,7 @@ export function useRoom(token: string | null) {
   const [taunts, setTaunts] = useState<TauntBurst[]>([]);
   const [soundboard, setSoundboard] = useState<SoundboardBurst | null>(null);
   const [nudge, setNudge] = useState<NudgeBurst | null>(null);
-  const [announcement, setAnnouncement] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState<string | null | undefined>(undefined);
   const [liveServerConfig, setLiveServerConfig] = useState<ServerPublicConfig | null>(null);
   const [roomsVersion, setRoomsVersion] = useState(0);
   const [closedReason, setClosedReason] = useState<string | null>(null);
@@ -29,15 +29,36 @@ export function useRoom(token: string | null) {
   const [connected, setConnected] = useState(false);
   const socketRef = useRef<UnoSocket | null>(null);
   const roomRef = useRef<SanitizedRoomState | null>(null);
+  const timeoutsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     roomRef.current = room;
   }, [room]);
 
   useEffect(() => {
-    if (!token) return;
+    setRoom(null);
+    setConnected(false);
+    setEmotes([]);
+    setTaunts([]);
+    setSoundboard(null);
+    setNudge(null);
+    setClosedReason(null);
+    setTakenOver(false);
+
+    if (!token) {
+      socketRef.current = null;
+      return;
+    }
     const socket = getSocket(token);
     socketRef.current = socket;
+
+    const scheduleTimeout = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        timeoutsRef.current.delete(id);
+        fn();
+      }, ms);
+      timeoutsRef.current.add(id);
+    };
 
     const onConnect = () => {
       setConnected(true);
@@ -59,20 +80,20 @@ export function useRoom(token: string | null) {
     };
     const onEmote = (burst: EmoteBurst) => {
       setEmotes((prev) => [...prev, burst]);
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setEmotes((prev) => prev.filter((e) => e.id !== burst.id));
       }, 2300);
     };
     const onTaunt = (burst: TauntBurst) => {
       setTaunts((prev) => [...prev.filter((t) => t.senderId !== burst.senderId), burst]);
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setTaunts((prev) => prev.filter((t) => t.id !== burst.id));
       }, 3200);
     };
     const onSoundboard = (burst: SoundboardBurst) => {
       setSoundboard(burst);
       soundEngine.play(`sb_${burst.sound}`);
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setSoundboard((prev) => (prev?.id === burst.id ? null : prev));
       }, 2600);
     };
@@ -117,7 +138,7 @@ export function useRoom(token: string | null) {
           }
         }
       }
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setNudge((prev) => (prev?.id === burst.id ? null : prev));
       }, 4200);
     };
@@ -142,6 +163,11 @@ export function useRoom(token: string | null) {
     }
 
     return () => {
+      for (const id of timeoutsRef.current) {
+        clearTimeout(id);
+      }
+      timeoutsRef.current.clear();
+      socketRef.current = null;
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('room:state', onState);

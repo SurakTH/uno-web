@@ -31,8 +31,11 @@ export function createUnoDeck(
   let seq = 1;
 
   const pushCard = (color: Card['color'], value: CardValue) => {
+    const salt = Math.floor(rng() * 1e9)
+      .toString(36)
+      .padStart(6, '0');
     deck.push({
-      id: `c_${seq++}_${color}_${value}`,
+      id: `c_${seq++}_${salt}`,
       color,
       value,
     });

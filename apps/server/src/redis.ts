@@ -34,6 +34,7 @@ const KEYS = {
   userHistory: (userId: string) => `uno:user:history:${userId}`,
   leaderboardWins: 'uno:leaderboard:wins',
   session: (token: string) => `uno:session:${token}`,
+  userSessions: (userId: string) => `uno:user:sessions:${userId}`,
   activeRoom: (userId: string) => `uno:user:activeRoom:${userId}`,
   serverPolicy: 'uno:server:policy',
 };
@@ -114,6 +115,15 @@ export async function listAllRoomCodes(): Promise<string[]> {
   return Array.from(codes);
 }
 
+export async function claimUsername(username: string, userId: string): Promise<boolean> {
+  const res = await redis.set(KEYS.userByName(username), userId, 'NX');
+  return res === 'OK';
+}
+
+export async function releaseUsername(username: string): Promise<void> {
+  await redis.del(KEYS.userByName(username));
+}
+
 export async function saveAccount(account: StoredAccount): Promise<void> {
   const pipeline = redis.pipeline();
   pipeline.set(KEYS.userByName(account.username), account.id);
@@ -138,21 +148,53 @@ export async function loadAccountById(userId: string): Promise<StoredAccount | n
 }
 
 export async function saveSession(token: string, user: AuthUser, ttlSeconds: number): Promise<void> {
-  await redis.set(KEYS.session(token), JSON.stringify(user), 'EX', ttlSeconds);
+  const pipeline = redis.pipeline();
+  pipeline.set(KEYS.session(token), JSON.stringify(user), 'EX', ttlSeconds);
+  pipeline.sadd(KEYS.userSessions(user.id), token);
+  pipeline.expire(KEYS.userSessions(user.id), Math.max(ttlSeconds, config.accountSessionTtlSeconds));
+  await pipeline.exec();
 }
 
 export async function loadSession(token: string): Promise<AuthUser | null> {
   const raw = await redis.get(KEYS.session(token));
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as AuthUser;
+    const user = JSON.parse(raw) as AuthUser;
+    const ttl = user.isGuest ? config.guestSessionTtlSeconds : config.accountSessionTtlSeconds;
+    void redis.expire(KEYS.session(token), ttl).catch(() => undefined);
+    return user;
   } catch {
     return null;
   }
 }
 
 export async function deleteSession(token: string): Promise<void> {
+  const raw = await redis.get(KEYS.session(token));
   await redis.del(KEYS.session(token));
+  if (raw) {
+    try {
+      const user = JSON.parse(raw) as AuthUser;
+      if (user?.id) {
+        await redis.srem(KEYS.userSessions(user.id), token);
+      }
+    } catch {
+      // Ignore parse error
+    }
+  }
+}
+
+export async function revokeAllUserSessions(userId: string, exceptToken?: string): Promise<void> {
+  const setKey = KEYS.userSessions(userId);
+  const tokens = await redis.smembers(setKey);
+  if (tokens.length === 0) return;
+  const toDelete = exceptToken ? tokens.filter((t) => t !== exceptToken) : tokens;
+  if (toDelete.length === 0) return;
+  const pipeline = redis.pipeline();
+  for (const t of toDelete) {
+    pipeline.del(KEYS.session(t));
+    pipeline.srem(setKey, t);
+  }
+  await pipeline.exec();
 }
 
 export async function setUserActiveRoom(userId: string, roomCode: string | null): Promise<void> {
@@ -235,7 +277,8 @@ export async function updateUserProgressionAfterRound(
 ): Promise<RoundXpSummary> {
   const dateKey = getUtcDateKey();
   const qKey = KEYS.userQuests(userId, dateKey);
-  const [stats, quests] = await Promise.all([loadUserStats(userId), loadDailyQuests(userId)]);
+  const stats = await loadUserStats(userId);
+  const quests = stats.dailyQuests ?? [];
 
   const oldXp = stats.xp ?? 0;
   const oldLevel = computeLevelInfo(oldXp).level;
@@ -325,24 +368,38 @@ export async function recordGameResult(
   }
   stats.achievements = Array.from(owned);
 
-  await redis.set(KEYS.userStats(userId), JSON.stringify(stats));
-  await redis.zadd(KEYS.leaderboardWins, stats.gamesWon, userId);
+  await redis.set(KEYS.userStats(userId), JSON.stringify({ ...stats, dailyQuests: undefined }));
+  if (stats.gamesWon > 0) {
+    await redis.zadd(KEYS.leaderboardWins, stats.gamesWon, userId);
+  }
   return { stats, newlyUnlocked };
 }
 
 export async function getLeaderboard(limit = 10): Promise<LeaderboardEntry[]> {
-  const userIds = await redis.zrevrange(KEYS.leaderboardWins, 0, limit - 1);
+  const userIds = await redis.zrevrange(KEYS.leaderboardWins, 0, Math.max(limit * 3 - 1, 29));
   const entries: LeaderboardEntry[] = [];
   for (const uid of userIds) {
-    const [account, stats] = await Promise.all([loadAccountById(uid), loadUserStats(uid)]);
-    if (!account || stats.gamesWon <= 0) continue;
+    if (entries.length >= limit) break;
+    const [account, rawStats] = await Promise.all([
+      loadAccountById(uid),
+      redis.get(KEYS.userStats(uid)),
+    ]);
+    if (!account || !rawStats) continue;
+    let parsed: Partial<UserStats>;
+    try {
+      parsed = JSON.parse(rawStats) as Partial<UserStats>;
+    } catch {
+      continue;
+    }
+    const wins = parsed.gamesWon ?? 0;
+    if (wins <= 0) continue;
     entries.push({
       userId: uid,
       displayName: account.displayName,
       avatar: account.avatar,
-      wins: stats.gamesWon,
-      gamesPlayed: stats.gamesPlayed,
-      bestStreak: stats.bestStreak,
+      wins,
+      gamesPlayed: parsed.gamesPlayed ?? wins,
+      bestStreak: parsed.bestStreak ?? 0,
     });
   }
   return entries;
@@ -384,13 +441,17 @@ export async function deleteAccountCompletely(
   account: StoredAccount,
   sessionToken?: string,
 ): Promise<void> {
-  const dateKey = getUtcDateKey();
+  await revokeAllUserSessions(account.id);
+  const todayKey = getUtcDateKey();
+  const yesterdayKey = getUtcDateKey(Date.now() - 24 * 60 * 60 * 1000);
   const pipeline = redis.pipeline();
   pipeline.del(KEYS.userByName(account.username));
   pipeline.del(KEYS.userProfile(account.id));
   pipeline.del(KEYS.userStats(account.id));
   pipeline.del(KEYS.userHistory(account.id));
-  pipeline.del(KEYS.userQuests(account.id, dateKey));
+  pipeline.del(KEYS.userQuests(account.id, todayKey));
+  pipeline.del(KEYS.userQuests(account.id, yesterdayKey));
+  pipeline.del(KEYS.userSessions(account.id));
   pipeline.del(KEYS.activeRoom(account.id));
   pipeline.zrem(KEYS.leaderboardWins, account.id);
   if (sessionToken) {

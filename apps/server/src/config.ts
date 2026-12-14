@@ -11,9 +11,13 @@ export interface ServerPolicyOverride {
 export const SERVER_BOOT_VERSION = process.env.BUILD_VERSION || Date.now().toString(36);
 
 export const config = {
-  port: Number.parseInt(process.env.PORT ?? '3001', 10),
+  port: Number.parseInt(process.env.PORT ?? '3001', 10) || 3001,
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
-  disconnectGraceMs: Number.parseInt(process.env.DISCONNECT_GRACE_MS ?? '15000', 10),
+  disconnectGraceMs: Number.parseInt(process.env.DISCONNECT_GRACE_MS ?? '15000', 10) || 15000,
+  corsOrigins: (process.env.CORS_ORIGIN ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   allowAvatarUpload: (process.env.ALLOW_AVATAR_UPLOAD ?? 'true').toLowerCase() !== 'false',
   allowGuestPlay: (process.env.ALLOW_GUEST_PLAY ?? 'true').toLowerCase() !== 'false',
   maxPublicRooms: Math.max(1, Number.parseInt(process.env.MAX_PUBLIC_ROOMS ?? '50', 10) || 50),

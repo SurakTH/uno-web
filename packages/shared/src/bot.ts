@@ -117,7 +117,7 @@ export function decideBotMove(
   botId: string,
   difficulty: BotDifficulty,
   rng: () => number = Math.random,
-): BotDecision {
+): BotDecision | null {
   const botIdx = players.findIndex((p) => p.id === botId);
   const bot = players[botIdx];
   if (!bot) {
@@ -138,9 +138,10 @@ export function decideBotMove(
 
   if (game.phase === 'awaiting_swap_target') {
     const others = players.filter((p) => p.id !== botId && !p.eliminated);
+    if (others.length === 0) return null;
     if (difficulty === 'easy') {
-      const target = others[Math.floor(rng() * others.length)] ?? players.find((p) => p.id !== botId)!;
-      return { type: 'choose_swap', targetPlayerId: target.id };
+      const target = others[Math.floor(rng() * others.length)];
+      return target ? { type: 'choose_swap', targetPlayerId: target.id } : null;
     }
     const sorted = [...others].sort((a, b) => a.hand.length - b.hand.length);
     return { type: 'choose_swap', targetPlayerId: sorted[0].id };
@@ -157,9 +158,10 @@ export function decideBotMove(
       return true;
     });
     const fallbackPool = others.length > 0 ? others : players.filter((p) => p.id !== botId && !p.eliminated);
+    if (fallbackPool.length === 0) return null;
     if (difficulty === 'easy') {
       const target = fallbackPool[Math.floor(rng() * fallbackPool.length)];
-      return { type: 'choose_target4', color, targetPlayerId: target.id };
+      return target ? { type: 'choose_target4', color, targetPlayerId: target.id } : null;
     }
     const sorted = [...fallbackPool].sort((a, b) => a.hand.length - b.hand.length);
     return { type: 'choose_target4', color, targetPlayerId: sorted[0].id };
@@ -176,10 +178,11 @@ export function decideBotMove(
       if (stackCard) {
         const chosenColor =
           difficulty === 'easy'
-            ? CARD_COLORS[Math.floor(rng() * CARD_COLORS.length)]
+            ? allowedColors[Math.floor(rng() * allowedColors.length)] ?? 'red'
             : pickMostCommonColor(
                 bot.hand.filter((c) => c.id !== stackCard.id),
                 rng,
+                bannedColor,
               );
         return {
           type: 'play_card',
@@ -241,20 +244,23 @@ export function decideBotMove(
     !game.hasDrawnThisTurn &&
     isNumberCard(chosen)
   ) {
-    const extras = bot.hand.filter((c) => c.id !== chosen.id && c.value === chosen.value);
+    const extras = bot.hand.filter(
+      (c) => c.id !== chosen.id && c.value === chosen.value && (!bannedColor || c.color !== bannedColor),
+    );
     const shouldCombo = extras.length > 0 && (difficulty !== 'easy' || rng() < 0.5);
     if (shouldCombo) {
-      const remainingAfterCombo = bot.hand.filter((c) => c.value !== chosen.value);
-      const preferredEndColor = pickMostCommonColor(remainingAfterCombo, rng);
+      const cardIds = [chosen.id, ...extras.map((c) => c.id)];
+      const remainingAfterCombo = bot.hand.filter((c) => !cardIds.includes(c.id));
+      const preferredEndColor = pickMostCommonColor(remainingAfterCombo, rng, bannedColor);
       const orderedExtras = [...extras].sort((a, b) => {
         if (a.color === preferredEndColor) return 1;
         if (b.color === preferredEndColor) return -1;
         return 0;
       });
-      const cardIds = [chosen.id, ...orderedExtras.map((c) => c.id)];
+      const orderedIds = [chosen.id, ...orderedExtras.map((c) => c.id)];
       return {
         type: 'play_cards',
-        cardIds,
+        cardIds: orderedIds,
         callUnoFirst:
           remainingAfterCombo.length === 1 && shouldBotPreCallUno(difficulty, rng),
       };

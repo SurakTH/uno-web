@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Gift, Lock, RefreshCw, Sparkles, X, Zap } from 'lucide-react';
 import type { DisruptionEvent, DisruptionType } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
@@ -71,10 +71,17 @@ export function ChaosEventSpotlight({ event, darkSide = false }: ChaosEventSpotl
   const [visibleEvent, setVisibleEvent] = useState<DisruptionEvent | null>(null);
   const [rolling, setRolling] = useState(false);
   const [spinIndex, setSpinIndex] = useState(0);
+  const lastEventIdRef = useRef<string | null>(event?.id ?? null);
 
   useEffect(() => {
-    if (!event?.id) return;
-    if (Date.now() - event.timestamp > 8000) return;
+    if (!event?.id) {
+      lastEventIdRef.current = null;
+      setVisibleEvent(null);
+      setRolling(false);
+      return;
+    }
+    if (lastEventIdRef.current === event.id) return;
+    lastEventIdRef.current = event.id;
     setVisibleEvent(event);
     setRolling(true);
 

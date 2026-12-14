@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bell, Eye, Hand, Music, Palette, Volume2, VolumeX } from 'lucide-react';
 import { useI18n } from '../i18n/index.tsx';
 import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
@@ -38,9 +38,30 @@ export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
   const [bgmVol, setBgmVol] = useState(() => Math.round(soundEngine.getBgmVolume() * 100));
   const [bgmOn, setBgmOn] = useState(() => soundEngine.isBgmEnabled());
   const [bgmStyle, setBgmStyle] = useState<BgmStyle>(() => soundEngine.getBgmStyle());
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -56,7 +77,7 @@ export function AudioPopover({ muted, onToggleMute }: AudioPopoverProps) {
       </button>
 
       {open && (
-        <div className="absolute top-11 right-0 z-50 w-72 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-4 text-sm shadow-2xl backdrop-blur-xl">
+        <div className="fixed top-14 left-1/2 z-50 w-[min(18rem,calc(100vw-24px))] -translate-x-1/2 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-4 text-sm shadow-2xl backdrop-blur-xl sm:absolute sm:top-11 sm:right-0 sm:left-auto sm:w-72 sm:translate-x-0">
           <div className="mb-3 flex items-center justify-between">
             <span className="font-display font-bold text-white">{t('audioMixerTitle')}</span>
             <button

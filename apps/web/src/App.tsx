@@ -104,6 +104,7 @@ function UnoAppInner() {
   const [homeTab, setHomeTab] = useState<HomeTab>('play');
   const [resumingRoom, setResumingRoom] = useState(false);
   const [pendingInviteJoinCode, setPendingInviteJoinCode] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [dismissedAnnouncement, setDismissedAnnouncement] = useState<string | null>(null);
@@ -156,9 +157,11 @@ function UnoAppInner() {
           window.history.replaceState({}, '', '/');
         })
         .catch((err: unknown) => {
-          const msg = (err as Error)?.message;
+          const msg = (err as Error)?.message || 'REQUEST_FAILED';
           if (msg === 'PASSWORD_REQUIRED' || msg === 'WRONG_PASSWORD') {
             setPendingInviteJoinCode(code);
+          } else {
+            setInviteError(msg);
           }
           window.history.replaceState({}, '', '/');
         });
@@ -230,7 +233,7 @@ function UnoAppInner() {
   const inActiveGame = Boolean(room && room.status !== 'lobby');
 
   return (
-    <div className="min-h-dvh">
+    <div className={inActiveGame ? 'flex h-dvh flex-col overflow-hidden' : 'min-h-dvh'}>
       {updateAvailable && (
         <div className="sticky top-0 z-50 flex items-center justify-between gap-2 bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 py-2 text-xs font-black text-[#0b0d12] shadow-lg">
           <span>{t('newVersionBanner')}</span>
@@ -280,6 +283,19 @@ function UnoAppInner() {
             }
           }}
         />
+      )}
+
+      {!room && inviteError && (
+        <div className="mx-auto mt-4 flex max-w-2xl items-center justify-between gap-3 rounded-2xl border-2 border-red-400/70 bg-[#10131e]/95 px-4 py-3 text-sm font-bold text-red-200 shadow-xl">
+          <span>{t(inviteError)}</span>
+          <button
+            type="button"
+            onClick={() => setInviteError(null)}
+            className="rounded-lg bg-white/10 px-3 py-1 text-xs text-white hover:bg-white/20"
+          >
+            {t('closeBtn')}
+          </button>
+        </div>
       )}
 
       {!room && closedReason && (
