@@ -687,6 +687,8 @@ export const th = {
   ADMIN_POLICY_LOCKED: 'การแก้นโยบายผ่านหน้าเว็บถูกปิดไว้ใน .env (ALLOW_ADMIN_POLICY_EDIT=false)',
   registrationDisabledNotice: 'ระบบปิดรับสมัครสมาชิกใหม่ชั่วคราว',
   registrationDisabledSub: 'สมาชิกเดิมยังสามารถเข้าสู่ระบบได้ตามปกติ',
+  MAX_ROOMS_REACHED: 'เซิร์ฟเวอร์มีห้องเปิดใช้งานเต็มจำนวนแล้ว กรุณาลองใหม่ภายหลัง',
+  SPECTATORS_FULL: 'จำนวนผู้ชมในห้องนี้เต็มแล้ว',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

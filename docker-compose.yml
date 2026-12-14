@@ -1,9 +1,48 @@
 services:
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    command:
+      [
+        "redis-server",
+        "--appendonly", "yes",
+        "--maxmemory", "256mb",
+        "--maxmemory-policy", "volatile-lru",
+        "--rename-command", "CONFIG", "",
+        "--rename-command", "MODULE", "",
+        "--rename-command", "DEBUG", "",
+        "--rename-command", "SLAVEOF", "",
+        "--rename-command", "REPLICAOF", "",
+        "--rename-command", "FLUSHALL", "",
+        "--rename-command", "FLUSHDB", "",
+        "--rename-command", "SHUTDOWN", "",
+        "--rename-command", "SAVE", "",
+        "--rename-command", "BGSAVE", "",
+        "--rename-command", "BGREWRITEAOF", ""
+      ]
     volumes:
       - redis_data:/data
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - DAC_OVERRIDE
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -28,10 +67,28 @@ services:
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
       ALLOW_ADMIN_POLICY_EDIT: ${ALLOW_ADMIN_POLICY_EDIT:-true}
       MAX_PUBLIC_ROOMS: ${MAX_PUBLIC_ROOMS:-50}
+      MAX_TOTAL_ROOMS: ${MAX_TOTAL_ROOMS:-200}
       EMPTY_LOBBY_TTL_SECONDS: ${EMPTY_LOBBY_TTL_SECONDS:-30}
       EMPTY_GAME_TTL_SECONDS: ${EMPTY_GAME_TTL_SECONDS:-180}
       IDLE_ROOM_TTL_SECONDS: ${IDLE_ROOM_TTL_SECONDS:-1800}
       ADMIN_USERNAMES: ${ADMIN_USERNAMES:-}
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: 1.5
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       redis:
         condition: service_healthy
@@ -47,16 +104,41 @@ services:
       context: .
       dockerfile: Dockerfile.web
     ports:
-      - "${WEB_BIND_HOST:-0.0.0.0}:${WEB_PORT:-8080}:80"
+      - "${WEB_BIND_HOST:-0.0.0.0}:${WEB_PORT:-8080}:8080"
+    networks:
+      - frontend
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+      - /var/cache/nginx:size=32m,noexec,nosuid,nodev
+      - /var/run:size=8m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    cpus: 1.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+networks:
+  backend:
+    internal: true
+  frontend:
 
 volumes:
   redis_data:

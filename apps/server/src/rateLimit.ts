@@ -30,6 +30,12 @@ function pruneMemoryCounters(now: number): void {
       memoryCounters.delete(k);
     }
   }
+  if (memoryCounters.size >= 10_000) {
+    for (const k of memoryCounters.keys()) {
+      memoryCounters.delete(k);
+      if (memoryCounters.size < 9_500) break;
+    }
+  }
 }
 
 /**

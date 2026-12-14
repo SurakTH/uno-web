@@ -8,10 +8,14 @@ type IOSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 function wrap<T = void>(
   cb: ((res: ActionResponse<T>) => void) | undefined,
   fn: () => Promise<T>,
+  checkGlobalRate?: () => void,
 ): void {
   const reply = typeof cb === 'function' ? cb : undefined;
   Promise.resolve()
-    .then(fn)
+    .then(() => {
+      checkGlobalRate?.();
+      return fn();
+    })
     .then((data) => {
       reply?.({ ok: true, data });
     })
@@ -39,12 +43,15 @@ function createSocketRateGuard(maxHits: number, windowMs: number) {
 }
 
 export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket: IOSocket): void {
+  const checkActionRate = createSocketRateGuard(60, 5_000);
   const checkCreateRate = createSocketRateGuard(6, 30_000);
   const checkJoinRate = createSocketRateGuard(12, 10_000);
   const checkPasswordRate = createSocketRateGuard(8, 30_000);
+  const run = <T = void>(cb: ((res: ActionResponse<T>) => void) | undefined, fn: () => Promise<T>): void =>
+    wrap(cb, fn, checkActionRate);
 
   socket.on('room:create', (payload, cb) => {
-    wrap(cb, async () => {
+    run(cb, async () => {
       checkCreateRate();
       const code = await manager.createRoom(
         socket,
@@ -58,7 +65,7 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   });
 
   socket.on('room:quick_play', (cb) => {
-    wrap(cb, async () => {
+    run(cb, async () => {
       checkJoinRate();
       const code = await manager.quickPlay(socket);
       return { code };
@@ -66,7 +73,7 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   });
 
   socket.on('room:join', (payload, cb) => {
-    wrap(cb, async () => {
+    run(cb, async () => {
       checkJoinRate();
       const code = await manager.joinRoom(
         socket,
@@ -79,39 +86,39 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   });
 
   socket.on('room:nudge', (payload, cb) => {
-    wrap(cb, () => manager.nudgePlayer(socket, String(payload?.targetPlayerId ?? '')));
+    run(cb, () => manager.nudgePlayer(socket, String(payload?.targetPlayerId ?? '')));
   });
 
   socket.on('room:leave', (cb) => {
-    wrap(cb, () => manager.leaveCurrentRoom(socket));
+    run(cb, () => manager.leaveCurrentRoom(socket));
   });
 
   socket.on('room:update_rules', (payload, cb) => {
-    wrap(cb, () => manager.updateRules(socket, payload?.rules ?? {}));
+    run(cb, () => manager.updateRules(socket, payload?.rules ?? {}));
   });
 
   socket.on('room:update_visibility', (payload, cb) => {
-    wrap(cb, () => manager.updateVisibility(socket, Boolean(payload?.isPublic)));
+    run(cb, () => manager.updateVisibility(socket, Boolean(payload?.isPublic)));
   });
 
   socket.on('room:update_name', (payload, cb) => {
-    wrap(cb, () => manager.updateRoomName(socket, String(payload?.name ?? '')));
+    run(cb, () => manager.updateRoomName(socket, String(payload?.name ?? '')));
   });
 
   socket.on('room:shuffle_seats', (cb) => {
-    wrap(cb, () => manager.shuffleSeats(socket));
+    run(cb, () => manager.shuffleSeats(socket));
   });
 
   socket.on('room:transfer_host', (payload, cb) => {
-    wrap(cb, () => manager.transferHost(socket, String(payload?.targetPlayerId ?? '')));
+    run(cb, () => manager.transferHost(socket, String(payload?.targetPlayerId ?? '')));
   });
 
   socket.on('room:add_bot', (payload, cb) => {
-    wrap(cb, () => manager.addBot(socket, payload?.difficulty));
+    run(cb, () => manager.addBot(socket, payload?.difficulty));
   });
 
   socket.on('room:update_bot_difficulty', (payload, cb) => {
-    wrap(cb, () =>
+    run(cb, () =>
       manager.updateBotDifficulty(
         socket,
         String(payload?.targetPlayerId ?? ''),
@@ -121,56 +128,56 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   });
 
   socket.on('room:remove_player', (payload, cb) => {
-    wrap(cb, () => manager.removePlayer(socket, String(payload?.targetPlayerId ?? '')));
+    run(cb, () => manager.removePlayer(socket, String(payload?.targetPlayerId ?? '')));
   });
 
   socket.on('room:start', (payloadOrCb, maybeCb) => {
     const cb = typeof payloadOrCb === 'function' ? payloadOrCb : maybeCb;
     const force = typeof payloadOrCb === 'object' && payloadOrCb !== null ? Boolean(payloadOrCb.force) : false;
-    wrap(cb, () => manager.startGame(socket, force));
+    run(cb, () => manager.startGame(socket, force));
   });
 
   socket.on('room:toggle_ready', (cb) => {
-    wrap(cb, () => manager.toggleReady(socket));
+    run(cb, () => manager.toggleReady(socket));
   });
 
   socket.on('room:update_password', (payload, cb) => {
-    wrap(cb, async () => {
+    run(cb, async () => {
       checkPasswordRate();
       return manager.updatePassword(socket, String(payload?.password ?? ''));
     });
   });
 
   socket.on('room:rematch', (cb) => {
-    wrap(cb, () => manager.rematch(socket));
+    run(cb, () => manager.rematch(socket));
   });
 
   socket.on('room:return_lobby', (cb) => {
-    wrap(cb, () => manager.returnToLobby(socket));
+    run(cb, () => manager.returnToLobby(socket));
   });
 
   socket.on('room:toggle_pause', (cb) => {
-    wrap(cb, () => manager.togglePause(socket));
+    run(cb, () => manager.togglePause(socket));
   });
 
   socket.on('room:end_game', (cb) => {
-    wrap(cb, () => manager.endGameByHost(socket));
+    run(cb, () => manager.endGameByHost(socket));
   });
 
   socket.on('room:close', (cb) => {
-    wrap(cb, () => manager.closeRoomByHost(socket));
+    run(cb, () => manager.closeRoomByHost(socket));
   });
 
   socket.on('room:kick_midgame', (payload, cb) => {
-    wrap(cb, () => manager.kickMidGame(socket, String(payload?.targetPlayerId ?? '')));
+    run(cb, () => manager.kickMidGame(socket, String(payload?.targetPlayerId ?? '')));
   });
 
   socket.on('spectator:queue_next', (payload, cb) => {
-    wrap(cb, () => manager.toggleSpectatorQueue(socket, Boolean(payload?.wantsToJoin)));
+    run(cb, () => manager.toggleSpectatorQueue(socket, Boolean(payload?.wantsToJoin)));
   });
 
   socket.on('spectator:cheer', (payload, cb) => {
-    wrap(cb, () => {
+    run(cb, () => {
       const targetId =
         payload?.targetPlayerId === null || payload?.targetPlayerId === undefined
           ? null
@@ -180,15 +187,15 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   });
 
   socket.on('spectator:predict', (payload, cb) => {
-    wrap(cb, () => manager.spectatorPredict(socket, String(payload?.targetPlayerId ?? '')));
+    run(cb, () => manager.spectatorPredict(socket, String(payload?.targetPlayerId ?? '')));
   });
 
   socket.on('game:play_card', (payload, cb) => {
-    wrap(cb, () => manager.playCardAction(socket, String(payload?.cardId ?? ''), payload?.chosenColor));
+    run(cb, () => manager.playCardAction(socket, String(payload?.cardId ?? ''), payload?.chosenColor));
   });
 
   socket.on('game:play_cards', (payload, cb) => {
-    wrap(cb, () =>
+    run(cb, () =>
       manager.playCardsAction(
         socket,
         Array.isArray(payload?.cardIds) ? payload.cardIds : [],
@@ -198,61 +205,61 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   });
 
   socket.on('game:jump_in', (payload, cb) => {
-    wrap(cb, () => manager.jumpInAction(socket, String(payload?.cardId ?? '')));
+    run(cb, () => manager.jumpInAction(socket, String(payload?.cardId ?? '')));
   });
 
   socket.on('game:toggle_autoplay', (payload, cb) => {
-    wrap(cb, () => manager.toggleAutoPlayAction(socket, Boolean(payload?.enabled)));
+    run(cb, () => manager.toggleAutoPlayAction(socket, Boolean(payload?.enabled)));
   });
 
   socket.on('game:draw_card', (cb) => {
-    wrap(cb, () => manager.drawCardAction(socket));
+    run(cb, () => manager.drawCardAction(socket));
   });
 
   socket.on('game:pass_turn', (cb) => {
-    wrap(cb, () => manager.passTurnAction(socket));
+    run(cb, () => manager.passTurnAction(socket));
   });
 
   socket.on('game:choose_color', (payload, cb) => {
-    wrap(cb, () => manager.chooseColorAction(socket, payload?.color));
+    run(cb, () => manager.chooseColorAction(socket, payload?.color));
   });
 
   socket.on('game:choose_swap', (payload, cb) => {
-    wrap(cb, () => manager.chooseSwapAction(socket, String(payload?.targetPlayerId ?? '')));
+    run(cb, () => manager.chooseSwapAction(socket, String(payload?.targetPlayerId ?? '')));
   });
 
   socket.on('game:choose_target4', (payload, cb) => {
-    wrap(cb, () =>
+    run(cb, () =>
       manager.chooseTarget4Action(socket, payload?.color, String(payload?.targetPlayerId ?? '')),
     );
   });
 
   socket.on('game:wild4_response', (payload, cb) => {
-    wrap(cb, () => manager.respondWild4Action(socket, payload?.action));
+    run(cb, () => manager.respondWild4Action(socket, payload?.action));
   });
 
   socket.on('game:call_uno', (cb) => {
-    wrap(cb, () => manager.callUnoAction(socket));
+    run(cb, () => manager.callUnoAction(socket));
   });
 
   socket.on('game:catch_uno', (payload, cb) => {
-    wrap(cb, () => manager.catchUnoAction(socket, String(payload?.targetPlayerId ?? '')));
+    run(cb, () => manager.catchUnoAction(socket, String(payload?.targetPlayerId ?? '')));
   });
 
   socket.on('chat:send', (payload, cb) => {
-    wrap(cb, () => manager.sendChat(socket, String(payload?.text ?? '')));
+    run(cb, () => manager.sendChat(socket, String(payload?.text ?? '')));
   });
 
   socket.on('emote:send', (payload, cb) => {
-    wrap(cb, () => manager.sendEmote(socket, String(payload?.emoji ?? '')));
+    run(cb, () => manager.sendEmote(socket, String(payload?.emoji ?? '')));
   });
 
   socket.on('taunt:send', (payload, cb) => {
-    wrap(cb, () => manager.sendTaunt(socket, String(payload?.phraseKey ?? '')));
+    run(cb, () => manager.sendTaunt(socket, String(payload?.phraseKey ?? '')));
   });
 
   socket.on('soundboard:send', (payload, cb) => {
-    wrap(cb, () => manager.sendSoundboard(socket, payload?.sound));
+    run(cb, () => manager.sendSoundboard(socket, payload?.sound));
   });
 
   socket.on('disconnect', () => {

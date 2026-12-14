@@ -681,4 +681,6 @@ export const en: TranslationDict = {
   ADMIN_POLICY_LOCKED: 'Web policy editing is locked by .env (ALLOW_ADMIN_POLICY_EDIT=false).',
   registrationDisabledNotice: 'New account registration is currently closed',
   registrationDisabledSub: 'Existing members can still sign in as usual.',
+  MAX_ROOMS_REACHED: 'Server has reached maximum active rooms. Please try again later.',
+  SPECTATORS_FULL: 'Spectator limit reached for this room.',
 };

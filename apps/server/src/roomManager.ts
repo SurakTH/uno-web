@@ -83,6 +83,7 @@ const VALID_TAUNT_KEYS = new Set([
 ]);
 
 const VALID_SOUNDBOARD = new Set<SoundboardKey>(['airhorn', 'rimshot', 'applause', 'dramatic']);
+const ROOM_CODE_RE = /^[A-Z0-9]{4,12}$/;
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -374,6 +375,7 @@ export class RoomManager {
 
   async adminCloseRoom(rawCode: string): Promise<boolean> {
     const code = rawCode.trim().toUpperCase();
+    if (!ROOM_CODE_RE.test(code)) return false;
     const room = await this.getOrLoadRoom(code);
     if (!room) {
       await deleteRoom(code);
@@ -989,6 +991,9 @@ export class RoomManager {
 
     this.creatingSockets.add(socket.id);
     try {
+      if (this.rooms.size >= config.maxTotalRooms) {
+        throw new Error('MAX_ROOMS_REACHED');
+      }
       if (isPublic) {
         const publicRooms = await this.listPublicRooms();
         if (publicRooms.length >= getEffectivePolicy().maxPublicRooms) {
@@ -1239,6 +1244,7 @@ export class RoomManager {
     if (!user) throw new Error('Unauthorized');
 
     const code = rawCode.trim().toUpperCase();
+    if (!ROOM_CODE_RE.test(code)) throw new Error('ROOM_NOT_FOUND');
     const room = await this.getOrLoadRoom(code);
     if (!room) throw new Error('ROOM_NOT_FOUND');
 
@@ -1266,6 +1272,9 @@ export class RoomManager {
       }
       if (room.status === 'lobby' && room.players.length >= 8) {
         throw new Error('ROOM_FULL');
+      }
+      if (room.status !== 'lobby' && room.spectators.length >= 50) {
+        throw new Error('SPECTATORS_FULL');
       }
     }
 

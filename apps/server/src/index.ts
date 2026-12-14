@@ -47,6 +47,10 @@ app.use('/api', (req, res, next) => {
 });
 
 const httpServer = http.createServer(app);
+httpServer.headersTimeout = 15_000;
+httpServer.requestTimeout = 30_000;
+httpServer.keepAliveTimeout = 35_000;
+httpServer.maxRequestsPerSocket = 1000;
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
   cors: {
     origin: corsOrigin,
@@ -358,6 +362,9 @@ setRuntimePolicyCache(await loadServerPolicyOverride().catch(() => ({})));
 
 httpServer.listen(config.port, () => {
   console.log(`[UNO Server] listening on port ${config.port}`);
+  if (process.env.NODE_ENV === 'production' && config.corsOrigins.length === 0) {
+    console.warn('[Security] CORS_ORIGIN is empty in production — set CORS_ORIGIN=https://your-domain to restrict cross-origin requests.');
+  }
 });
 
 async function shutdown() {

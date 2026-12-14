@@ -40,6 +40,7 @@ Configure server behavior in `.env` (copied from `.env.example`):
 | `ALLOW_REGISTRATION` | `true` | Allow new member account registrations (`false` returns `403 REGISTRATION_DISABLED`; existing members can still log in) |
 | `ALLOW_ADMIN_POLICY_EDIT` | `true` | Allow Admin Panel to edit `.env` policy overrides on the web (`false` locks Policy UI as read-only and strictly enforces `.env` values while keeping room management & announcements active) |
 | `MAX_PUBLIC_ROOMS` | `50` | Maximum concurrent public rooms |
+| `MAX_TOTAL_ROOMS` | `200` | Hard cap on total active rooms (public + private) to prevent memory/DoS abuse |
 | `EMPTY_LOBBY_TTL_SECONDS` | `30` | Auto-delete empty lobbies after N seconds with 0 online humans |
 | `EMPTY_GAME_TTL_SECONDS` | `180` | Auto-delete empty active/finished games after N seconds with 0 online humans (hidden from public list immediately) |
 | `IDLE_ROOM_TTL_SECONDS` | `1800` | Hard inactivity timeout (seconds) for any room |
@@ -93,14 +94,30 @@ networks:
 ## 4. Redis AOF Backup & Restore
 
 ```bash
-# Backup AOF & RDB files from the running container
-docker compose exec redis redis-cli BGSAVE
+# Backup AOF persistence files from the running container (appendonly is enabled)
 docker cp uno-web-redis-1:/data ./redis-backup-$(date +%F)
 ```
 
 ---
 
-## 5. Troubleshooting
+## 5. VPS & Container Security Hardening
+
+All containers run with **Defense-in-Depth** isolation out of the box in `docker-compose.yml`:
+* **Zero Root Runtime**: `web` uses `nginxinc/nginx-unprivileged:1.27-alpine` (UID `101`, port `8080`), `server` runs as `USER node`, and `redis` drops privileges to `redis`.
+* **Read-Only RootFS & Dropped Capabilities**: All 3 services run with `read_only: true`, `noexec,nosuid,nodev` `tmpfs`, `no-new-privileges:true`, and `cap_drop: [ALL]`.
+* **No Outbound Egress (`internal: true`)**: `server` and `redis` sit on an isolated `backend` network with zero internet egress, blocking reverse shells or remote payload fetches.
+* **Resource & Log Caps**: Memory, CPU, PID limits (`pids_limit`), and `json-file` log rotation (`10m × 3`) prevent disk or RAM exhaustion.
+* **Redis Dangerous Commands Disabled**: `CONFIG`, `MODULE`, `DEBUG`, `SLAVEOF`, `REPLICAOF`, `FLUSHALL`, `FLUSHDB`, `SHUTDOWN`, `SAVE`, `BGSAVE`, `BGREWRITEAOF` are disabled via `--rename-command`.
+
+### Host VPS Checklist (e.g. `svnic1`)
+1. **Firewall (`ufw`)**: Allow only `22/tcp` (or custom SSH port), `80/tcp`, `443/tcp` — **block `WEB_PORT` (`8002`/`8080`)** from the public internet.
+2. **SSH**: Disable password login (`PasswordAuthentication no`), use Ed25519 SSH keys + `fail2ban`.
+3. **OS Updates**: Enable `unattended-upgrades` for automatic Linux kernel/security patches.
+4. **Reverse Proxy**: Set `TRUST_PROXY=2` (or `3` behind Cloudflare) and `CORS_ORIGIN=https://uno.suraknet.space` in `.env`.
+
+---
+
+## 6. Troubleshooting
 
 | Symptom | Check / Resolution |
 | :--- | :--- |

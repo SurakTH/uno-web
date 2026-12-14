@@ -47,6 +47,7 @@ export const config = {
   allowRegistration: (process.env.ALLOW_REGISTRATION ?? 'true').toLowerCase() !== 'false',
   allowAdminPolicyEdit: (process.env.ALLOW_ADMIN_POLICY_EDIT ?? 'true').toLowerCase() !== 'false',
   maxPublicRooms: Math.max(1, Number.parseInt(process.env.MAX_PUBLIC_ROOMS ?? '50', 10) || 50),
+  maxTotalRooms: Math.max(10, Number.parseInt(process.env.MAX_TOTAL_ROOMS ?? '200', 10) || 200),
   emptyLobbyTtlSeconds: Math.max(
     5,
     Number.parseInt(process.env.EMPTY_LOBBY_TTL_SECONDS ?? '30', 10) || 30,
