@@ -464,6 +464,7 @@ export class RoomManager {
     if (!seat) return;
     seat.connected = false;
     await this.persistAndBroadcast(room);
+    if (this.isUserConnectedInRoom(userId, roomCode)) return;
     const existing = this.graceTimers.get(userId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -957,6 +958,7 @@ export class RoomManager {
             res.game.direction,
             1,
           );
+          res.game.lastDrawnCardId = null;
           res.game.turnSeq += 1;
         }
       }
@@ -1131,11 +1133,11 @@ export class RoomManager {
     await this.persistAndBroadcast(room);
   }
 
-  async updatePassword(socket: IOSocket, rawPassword: string): Promise<void> {
+  async updatePassword(socket: IOSocket, rawPassword?: string | null): Promise<void> {
     const { user, room } = this.requireContext(socket);
     this.requireHost(room, user.id);
     if (room.status !== 'lobby') throw new Error('Can only change password in lobby');
-    const cleaned = rawPassword.trim().slice(0, 16);
+    const cleaned = (rawPassword ?? '').trim().slice(0, 16);
     if (!cleaned) {
       room.passwordHash = null;
     } else if (cleaned.length < 4) {
@@ -1375,10 +1377,6 @@ export class RoomManager {
       const wasHost = room.players[seatIdx].isHost;
       room.players.splice(seatIdx, 1);
       const humansLeft = room.players.filter((p) => !p.isBot);
-      if (humansLeft.length === 0 && room.spectators.length === 0) {
-        await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
-        return;
-      }
       if (humansLeft.length === 0) {
         await this.forceDestroyRoom(room, 'ROOM_EXPIRED');
         return;
@@ -1834,6 +1832,13 @@ export class RoomManager {
 
     room.status = 'lobby';
     room.game = null;
+    room.roundNumber = 1;
+    room.teamScores = { A: 0, B: 0 };
+    room.seriesWins = {};
+    room.teamSeriesWins = { A: 0, B: 0 };
+    room.matchWinnerId = null;
+    room.matchWinnerTeam = null;
+    room.roundPredictionWinners = [];
     room.roundUnlockedByUser = {};
     room.kickedIds = [];
     for (const p of room.players) {
@@ -1842,9 +1847,12 @@ export class RoomManager {
       p.ready = Boolean(p.isHost || p.isBot);
       p.eliminated = false;
       p.botControlled = false;
+      p.score = 0;
+      p.team = undefined;
     }
     for (const s of room.spectators) {
       s.cheeredPlayerId = null;
+      s.predictedWinnerId = null;
     }
     this.pushLog(room, makeLog('game_ended_by_host', { player: user.displayName }));
     await this.persistAndBroadcast(room);
@@ -2085,6 +2093,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -2098,6 +2107,7 @@ export class RoomManager {
     room.players = res.players;
     room.game = res.game;
     this.pushLog(room, res.log);
+    await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
   }
@@ -2119,6 +2129,15 @@ export class RoomManager {
     await this.handleRoundFinished(room);
     await this.persistAndBroadcast(room, res.sfx);
     this.scheduleTurnAndBots(room);
+  }
+
+  disconnectOldUserSockets(userId: string, keepToken?: string): void {
+    for (const sock of this.io.sockets.sockets.values()) {
+      if (sock.data?.user?.id === userId && (!keepToken || sock.data?.sessionToken !== keepToken)) {
+        sock.emit('session:taken_over', { message: 'SESSION_EXPIRED' });
+        sock.disconnect(true);
+      }
+    }
   }
 
   async handleAccountDeleted(userId: string): Promise<void> {

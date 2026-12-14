@@ -175,23 +175,23 @@ export function LobbyView({
   ) => {
     if (!isHost) return;
     if (key === 'flipMode' && !room.rules.flipMode) {
-      void onUpdateRules({ flipMode: true, noMercyMode: false });
+      runLobbyAction(onUpdateRules({ flipMode: true, noMercyMode: false }));
       return;
     }
     if (key === 'noMercyMode' && !room.rules.noMercyMode) {
-      void onUpdateRules({ noMercyMode: true, flipMode: false });
+      runLobbyAction(onUpdateRules({ noMercyMode: true, flipMode: false }));
       return;
     }
     const curVal = key === 'botBanter' || key === 'flipShowOppositeSide'
       ? room.rules[key] !== false
       : Boolean(room.rules[key]);
-    void onUpdateRules({ [key]: !curVal });
+    runLobbyAction(onUpdateRules({ [key]: !curVal }));
   };
 
   const applyPreset = (preset: 'classic' | 'flip' | 'nomercy' | 'chaos' | 'blitz' | 'bo3') => {
     if (!isHost) return;
     if (preset === 'classic') {
-      void onUpdateRules({
+      runLobbyAction(onUpdateRules({
         flipMode: false,
         noMercyMode: false,
         stackDraw2: true,
@@ -205,9 +205,9 @@ export function LobbyView({
         botSpeed: 'normal',
         botDelaySeconds: 3,
         turnTimerSeconds: 30,
-      });
+      }));
     } else if (preset === 'flip') {
-      void onUpdateRules({
+      runLobbyAction(onUpdateRules({
         flipMode: true,
         noMercyMode: false,
         stackDraw2: true,
@@ -221,9 +221,9 @@ export function LobbyView({
         botSpeed: 'normal',
         botDelaySeconds: 3,
         turnTimerSeconds: 30,
-      });
+      }));
     } else if (preset === 'nomercy') {
-      void onUpdateRules({
+      runLobbyAction(onUpdateRules({
         flipMode: false,
         noMercyMode: true,
         stackDraw2: true,
@@ -237,9 +237,9 @@ export function LobbyView({
         botSpeed: 'normal',
         botDelaySeconds: 3,
         turnTimerSeconds: 30,
-      });
+      }));
     } else if (preset === 'chaos') {
-      void onUpdateRules({
+      runLobbyAction(onUpdateRules({
         flipMode: false,
         noMercyMode: false,
         stackDraw2: true,
@@ -253,9 +253,9 @@ export function LobbyView({
         botSpeed: 'normal',
         botDelaySeconds: 3,
         turnTimerSeconds: 30,
-      });
+      }));
     } else if (preset === 'bo3') {
-      void onUpdateRules({
+      runLobbyAction(onUpdateRules({
         flipMode: false,
         noMercyMode: false,
         seriesTargetWins: 2,
@@ -270,9 +270,9 @@ export function LobbyView({
         botSpeed: 'normal',
         botDelaySeconds: 2.5,
         turnTimerSeconds: 30,
-      });
+      }));
     } else {
-      void onUpdateRules({
+      runLobbyAction(onUpdateRules({
         flipMode: false,
         noMercyMode: false,
         stackDraw2: true,
@@ -284,7 +284,7 @@ export function LobbyView({
         botSpeed: 'fast',
         botDelaySeconds: 1.5,
         turnTimerSeconds: 15,
-      });
+      }));
     }
   };
 
@@ -293,7 +293,7 @@ export function LobbyView({
     const n = Number.parseInt(handDraft, 10);
     const val = Number.isFinite(n) ? Math.max(2, Math.min(12, n)) : 7;
     setHandDraft(String(val));
-    if (val !== room.rules.startingHandSize) void onUpdateRules({ startingHandSize: val });
+    if (val !== room.rules.startingHandSize) runLobbyAction(onUpdateRules({ startingHandSize: val }));
   };
 
   const commitBotSec = () => {
@@ -301,7 +301,7 @@ export function LobbyView({
     const n = Number.parseFloat(botSecDraft);
     const val = Number.isFinite(n) ? Math.max(0.5, Math.min(10, Math.round(n * 10) / 10)) : 3;
     setBotSecDraft(String(val));
-    if (val !== (room.rules.botDelaySeconds ?? 3)) void onUpdateRules({ botDelaySeconds: val });
+    if (val !== (room.rules.botDelaySeconds ?? 3)) runLobbyAction(onUpdateRules({ botDelaySeconds: val }));
   };
 
   const commitTimer = () => {
@@ -309,7 +309,7 @@ export function LobbyView({
     const n = Number.parseInt(timerDraft, 10);
     const val = !Number.isFinite(n) || n <= 0 ? 0 : Math.max(5, Math.min(180, n));
     setTimerDraft(String(val));
-    if (val !== room.rules.turnTimerSeconds) void onUpdateRules({ turnTimerSeconds: val });
+    if (val !== room.rules.turnTimerSeconds) runLobbyAction(onUpdateRules({ turnTimerSeconds: val }));
   };
 
   const commitTarget = () => {
@@ -317,7 +317,7 @@ export function LobbyView({
     const n = Number.parseInt(targetDraft, 10);
     const val = !Number.isFinite(n) || n <= 0 ? 0 : Math.max(50, Math.min(2000, n));
     setTargetDraft(String(val));
-    if (val !== room.rules.targetScore) void onUpdateRules({ targetScore: val });
+    if (val !== room.rules.targetScore) runLobbyAction(onUpdateRules({ targetScore: val }));
   };
 
   const handleHostStartClick = async () => {
@@ -405,7 +405,7 @@ export function LobbyView({
             {!me?.ready && !isHost && (
               <button
                 type="button"
-                onClick={() => void onToggleReady()}
+                onClick={() => runLobbyAction(onToggleReady())}
                 className="shrink-0 rounded-xl bg-[#ffbe3d] px-3 py-1.5 font-display text-xs font-black text-[#0b0d12]"
               >
                 {t('readyUpBtn')}
@@ -426,7 +426,7 @@ export function LobbyView({
                   onChange={(e) => setEditingName(e.target.value)}
                   onBlur={() => {
                     if (editingName.trim() && editingName.trim() !== room.name) {
-                      void onUpdateName(editingName.trim());
+                      runLobbyAction(onUpdateName(editingName.trim()));
                     }
                   }}
                   onKeyDown={(e) => {
@@ -677,7 +677,7 @@ export function LobbyView({
                           <select
                             value={player.botDifficulty ?? 'medium'}
                             onChange={(e) =>
-                              void onUpdateBotDifficulty(player.id, e.target.value as BotDifficulty)
+                              runLobbyAction(onUpdateBotDifficulty(player.id, e.target.value as BotDifficulty))
                             }
                             className="rounded-lg border border-white/20 bg-black/50 px-1 py-0.5 text-[11px] font-semibold text-white"
                           >
@@ -704,7 +704,7 @@ export function LobbyView({
                         {isHost && !player.isBot && player.id !== room.myPlayerId && (
                           <button
                             type="button"
-                            onClick={() => void onTransferHost(player.id)}
+                            onClick={() => runLobbyAction(onTransferHost(player.id))}
                             title={t('transferHost')}
                             className="rounded-lg p-1 text-slate-300 hover:bg-[#ffbe3d]/20 hover:text-[#ffbe3d]"
                           >
@@ -714,7 +714,7 @@ export function LobbyView({
                         {isHost && player.id !== room.myPlayerId && (
                           <button
                             type="button"
-                            onClick={() => void onRemovePlayer(player.id)}
+                            onClick={() => runLobbyAction(onRemovePlayer(player.id))}
                             title={t('kickBtn')}
                             className="rounded-lg p-1 text-slate-300 hover:bg-red-500/25 hover:text-red-200"
                           >
@@ -772,7 +772,7 @@ export function LobbyView({
               ) : (
                 <button
                   type="button"
-                  onClick={() => void onToggleReady()}
+                  onClick={() => runLobbyAction(onToggleReady())}
                   className={`flex w-full items-center justify-center gap-2 rounded-2xl border-2 py-3 font-display text-base font-black shadow-xl transition-transform hover:scale-[1.01] ${
                     me?.ready
                       ? 'border-emerald-300 bg-emerald-500/25 text-emerald-100'
@@ -896,7 +896,7 @@ export function LobbyView({
                         key={mode}
                         type="button"
                         disabled={!isHost}
-                        onClick={() => void onUpdateRules({ gameMode: mode })}
+                        onClick={() => runLobbyAction(onUpdateRules({ gameMode: mode }))}
                         className={`rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
                           room.rules.gameMode === mode
                             ? 'bg-[#28d4f0] text-[#0b0d12]'
@@ -918,7 +918,7 @@ export function LobbyView({
                         key={cnt}
                         type="button"
                         disabled={!isHost}
-                        onClick={() => void onUpdateRules({ startingHandSize: cnt })}
+                        onClick={() => runLobbyAction(onUpdateRules({ startingHandSize: cnt }))}
                         className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold transition-colors ${
                           room.rules.startingHandSize === cnt
                             ? 'bg-[#ffbe3d] text-[#0b0d12]'
@@ -966,7 +966,7 @@ export function LobbyView({
                         type="button"
                         disabled={!isHost}
                         onClick={() =>
-                          void onUpdateRules({ botSpeed: speed, botDelaySeconds: sec })
+                          runLobbyAction(onUpdateRules({ botSpeed: speed, botDelaySeconds: sec }))
                         }
                         className={`rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
                           Math.abs(botDelayVal - sec) < 0.05
@@ -1009,7 +1009,7 @@ export function LobbyView({
                         key={sec}
                         type="button"
                         disabled={!isHost}
-                        onClick={() => void onUpdateRules({ turnTimerSeconds: sec })}
+                        onClick={() => runLobbyAction(onUpdateRules({ turnTimerSeconds: sec }))}
                         className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
                           room.rules.turnTimerSeconds === sec
                             ? 'bg-[#ffbe3d] text-[#0b0d12]'
@@ -1060,16 +1060,16 @@ export function LobbyView({
                           disabled={!isHost}
                           onClick={() => {
                             if (fmt.id === 'single') {
-                              void onUpdateRules({ seriesTargetWins: 0, targetScore: 0 });
+                              runLobbyAction(onUpdateRules({ seriesTargetWins: 0, targetScore: 0 }));
                             } else if (fmt.id === 'bo3') {
-                              void onUpdateRules({ seriesTargetWins: 2, targetScore: 0 });
+                              runLobbyAction(onUpdateRules({ seriesTargetWins: 2, targetScore: 0 }));
                             } else if (fmt.id === 'bo5') {
-                              void onUpdateRules({ seriesTargetWins: 3, targetScore: 0 });
+                              runLobbyAction(onUpdateRules({ seriesTargetWins: 3, targetScore: 0 }));
                             } else {
-                              void onUpdateRules({
+                              runLobbyAction(onUpdateRules({
                                 seriesTargetWins: 0,
                                 targetScore: room.rules.targetScore > 0 ? room.rules.targetScore : 200,
-                              });
+                              }));
                             }
                           }}
                           className={`rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
@@ -1090,7 +1090,7 @@ export function LobbyView({
                           key={pts}
                           type="button"
                           disabled={!isHost}
-                          onClick={() => void onUpdateRules({ targetScore: pts, seriesTargetWins: 0 })}
+                          onClick={() => runLobbyAction(onUpdateRules({ targetScore: pts, seriesTargetWins: 0 }))}
                           className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
                             room.rules.targetScore === pts
                               ? 'bg-[#28d4f0] text-[#0b0d12]'
@@ -1263,7 +1263,7 @@ export function LobbyView({
                 type="button"
                 onClick={() => {
                   setConfirmCloseOpen(false);
-                  void onCloseRoom();
+                  runLobbyAction(onCloseRoom());
                 }}
                 className="flex-1 rounded-xl bg-red-600 py-2.5 font-display text-sm font-black text-white hover:bg-red-500"
               >

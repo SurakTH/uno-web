@@ -344,8 +344,13 @@ export function GameTable({
     game &&
       !room.isSpectator &&
       me &&
+      !me.calledUno &&
       game.phase !== 'finished' &&
-      ((isMyTurn && room.myHand.length === 2) || (room.myHand.length === 1 && !me.calledUno)),
+      ((isMyTurn &&
+        room.myHand.length === 2 &&
+        (game.phase === 'playing' ||
+          (game.phase === 'awaiting_wild4_response' && room.playableCardIds.length > 0))) ||
+        room.myHand.length === 1),
   );
 
   const canDraw = Boolean(
@@ -382,11 +387,11 @@ export function GameTable({
       if (!game || game.phase !== 'playing' || game.paused || anyOverlayOpen) return;
       if (e.code === 'Space' && canDraw) {
         e.preventDefault();
-        void onDrawCard();
+        runAction(onDrawCard());
       } else if ((e.key === 'u' || e.key === 'U') && canCallUno) {
-        void onCallUno();
+        runAction(onCallUno());
       } else if ((e.key === 'p' || e.key === 'P') && canPass) {
-        void onPassTurn();
+        runAction(onPassTurn());
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1110,7 +1115,7 @@ export function GameTable({
                             type="button"
                             onClick={() => {
                               setHostMenuOpen(false);
-                              void onKickMidGame(opp.id);
+                              runAction(onKickMidGame(opp.id));
                             }}
                             className="flex items-center gap-1 rounded-lg bg-red-600/80 px-2.5 py-1 text-[11px] font-black text-white hover:bg-red-500"
                           >
@@ -1150,8 +1155,8 @@ export function GameTable({
                 onClick={() => {
                   const act = confirmAction;
                   setConfirmAction(null);
-                  if (act === 'end') void onEndGame();
-                  else void onCloseRoom();
+                  if (act === 'end') runAction(onEndGame());
+                  else runAction(onCloseRoom());
                 }}
                 className="flex-1 rounded-xl bg-red-600 py-2.5 font-display text-sm font-black text-white hover:bg-red-500"
               >
@@ -1236,7 +1241,7 @@ export function GameTable({
                     type="button"
                     onClick={() => {
                       setMobileMenuOpen(false);
-                      void onTogglePause();
+                      runAction(onTogglePause());
                     }}
                     className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-bold ${
                       game.paused

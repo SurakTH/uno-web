@@ -4,7 +4,7 @@
 
 **เว็บเกม UNO ออนไลน์แบบเรียลไทม์ระดับปาร์ตี้สำหรับเล่นกับเพื่อนและบอท (2–8 คน)**  
 พัฒนาด้วย **React 19 + TypeScript + Socket.IO + Redis AOF + Docker Compose**  
-รองรับโหมด **UNO No Mercy**, **Chaos Mode**, **ทีม 2v2**, **อัปโหลดรูปโปรไฟล์**, **เหรียญตรา**, **BGM 3 สไตล์**, และ **Responsive บนมือถือ**
+รองรับโหมด **UNO Flip! 🌓**, **UNO No Mercy 💀**, **Chaos Mode ⚡**, **ทีม 2v2**, **อัปโหลดรูปโปรไฟล์**, **เหรียญตรา**, **BGM 3 สไตล์**, และ **Responsive บนมือถือ**
 
 [![Docker Compose](https://img.shields.io/badge/Docker%20Compose-Ready-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](./tsconfig.base.json)
@@ -38,7 +38,7 @@
   <tr>
     <td align="center" width="50%">
       <strong>👤 บัญชี เหรียญตรา &amp; สกิน</strong><br />
-      <sub>อัปโหลดรูปโปรไฟล์ตัวเอง, 5 ลายหลังไพ่, 3 ธีมสนาม, 8 เหรียญตรา &amp; ประวัติ</sub><br /><br />
+      <sub>อัปโหลดรูปโปรไฟล์ตัวเอง, 7 ลายหลังไพ่, 6 กรอบอวาตาร์, 3 ธีมสนาม, 8 เหรียญตรา &amp; ประวัติ</sub><br /><br />
       <img src="./docs/images/account-hub.png" alt="Account Hub" width="100%" />
     </td>
     <td align="center" width="50%">
@@ -104,9 +104,14 @@ docker compose ps
 
 | ตัวแปร | ค่าเริ่มต้น | คำอธิบาย |
 | :--- | :--- | :--- |
-| `WEB_PORT` | `8080` | พอร์ตภายนอกที่ Nginx เปิดให้บริการหน้าเว็บ + API + WebSocket |
+| `WEB_BIND_HOST` | `0.0.0.0` | IP ที่ Docker bind พอร์ต Nginx (`127.0.0.1` เมื่อมี Proxy บนเครื่องเดียวกัน) |
+| `WEB_PORT` | `8080` | พอร์ตภายนอกที่ Container Nginx เปิดให้บริการหน้าเว็บ + API + WebSocket |
 | `PORT` | `3001` | พอร์ตภายในของ Node.js Server |
 | `REDIS_URL` | `redis://redis:6379` | URL สำหรับเชื่อมต่อ Redis |
+| `TRUST_PROXY` | `1` | จำนวน Proxy hop ที่เชื่อถือ (`1` = Docker ตรง, `2` = หลัง NPM/Nginx/Caddy, `3` = Cloudflare + Proxy) |
+| `MAX_SOCKETS_PER_IP` | `25` | จำกัดจำนวน WebSocket Connection พร้อมกันสูงสุดต่อ IP จริง |
+| `CORS_ORIGIN` | *(ว่าง)* | โดเมนที่อนุญาตสำหรับ CORS & WebSocket `Origin` (เช่น `https://uno.suraknet.space` ถ้าว่างจะเปิดรับทุก Origin) |
+| `BUILD_VERSION` | *(ว่าง)* | เลขเวอร์ชันสำหรับตรวจอัปเดตหน้าเว็บอัตโนมัติ (ถ้าว่างใช้ timestamp ตอนบูต) |
 | `DISCONNECT_GRACE_MS` | `15000` | ระยะเวลารอ (ms) เมื่อผู้เล่นหลุดก่อนให้บอทเล่นแทนชั่วคราว |
 | `ALLOW_AVATAR_UPLOAD` | `true` | เปิด/ปิดการอัปโหลดรูปโปรไฟล์ใหม่ (`false` จะบล็อกการอัปโหลดใหม่แต่**ยังคงรูปเดิมที่เคยอัปไว้ครบถ้วน**) |
 | `ALLOW_GUEST_PLAY` | `true` | เปิด/ปิดการเข้าเล่นแบบ Guest (`false` จะบังคับให้ล็อกอินสมาชิกก่อนเล่น) |

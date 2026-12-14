@@ -10,26 +10,28 @@ All authenticated routes accept `Authorization: Bearer <token>`.
 | `GET` | `/api/config` | Public | Returns effective server policy (`allowAvatarUpload`, `allowGuestPlay`, `maxPublicRooms`, `announcement`) |
 | `GET` | `/api/version` | Public | Returns current server boot version (`{ version }`) for live update detection |
 | `GET` | `/api/rooms` | Public / Admin | Lists active public rooms (`PublicRoomSummary[]` with `onlineCount`, `updatedAt`); hides 0-online rooms unless Admin |
-| `GET` | `/api/admin/overview` | Admin Bearer | Returns server uptime, online sockets, ALL rooms (public + private), and live policy |
+| `GET` | `/api/admin/overview` | Admin Bearer | Returns `uptimeSec`, `onlineSockets`, `redisOk`, `version`, `policy`, `envDefaults`, and ALL rooms (public + private) |
 | `PATCH` | `/api/admin/policy` | Admin Bearer | Updates runtime policy & global `announcement` in Redis immediately |
 | `POST` | `/api/admin/policy/reset` | Admin Bearer | Resets runtime policy overrides back to `.env` defaults |
 | `DELETE` | `/api/admin/rooms/:code` | Admin Bearer | Force-close any room (`ADMIN_CLOSED`), requires username in `ADMIN_USERNAMES` |
 | `POST` | `/api/admin/rooms/cleanup` | Admin Bearer | Immediately sweep all empty (0-online) rooms from memory & Redis |
 | `GET` | `/api/leaderboard` | Public | Top 10 registered players by wins |
-| `POST` | `/api/auth/guest` | Public | Creates a 24h guest session `{ token, user, activeRoomCode }` |
-| `POST` | `/api/auth/register` | Public | Registers a member account (30d session); accepts optional `avatar` and `cardBack` |
+| `POST` | `/api/auth/guest` | Public | Creates a **7d sliding** guest session `{ token, user, activeRoomCode }` |
+| `POST` | `/api/auth/register` | Public | Registers a member account (30d sliding session); accepts optional `avatar` and `cardBack` |
 | `POST` | `/api/auth/login` | Public | Authenticates member and returns `activeRoomCode` if currently seated |
-| `GET` | `/api/auth/me` | Bearer | Returns current `user` (with `stats` + `achievements`) and `activeRoomCode` |
+| `GET` | `/api/auth/me` | Bearer | Returns current `user` (with `xp`, `level`, `dailyQuests`, `achievements`, `avatarFrame`, `isAdmin`) and `activeRoomCode` |
 | `PATCH` | `/api/auth/profile` | Bearer | Updates `displayName`, `avatar`, `avatarFrame` (members), and `cardBack`; preserves `stats` & `isAdmin` and syncs live to active room |
-| `POST` | `/api/auth/change-password` | Bearer | Verifies `currentPassword` and updates password for registered members |
-| `DELETE` | `/api/auth/account` | Bearer | Verifies `password`, removes member from active room, and permanently deletes profile, stats, history & session |
+| `POST` | `/api/auth/change-password` | Bearer | Verifies `currentPassword`, updates password, **rotates & returns `{ ok, token }`**, revokes all other sessions, and disconnects old live sockets |
+| `DELETE` | `/api/auth/account` | Bearer | Verifies `password`, disconnects live sockets, removes from active room, revokes **all** sessions, and permanently deletes profile, stats, quests, history & session |
 | `GET` | `/api/auth/history` | Bearer | Returns last 10 `MatchHistoryEntry` records (with `durationSec`, `totalTurns`, `timelineSummary`) |
 | `POST` | `/api/auth/logout` | Bearer | Invalidates current Bearer session |
 
 ### Rate Limiting
-* **Auth endpoints** (`/login`, `/register`, `/change-password`, `/account`): 15 req/min per IP (`429 RATE_LIMITED`).
-* **Guest creation** (`/guest`): 30 req/min per IP.
-* **General API** (`/api/*`, excluding `/health` & `/version`): 120 req/min per IP.
+* **Auth endpoints** (`/login`, `/register`, `/change-password`, `/account`): 15 req/min per client IP (`429 RATE_LIMITED`).
+* **Guest creation** (`/guest`): 30 req/min per client IP.
+* **General API** (`/api/*`, excluding `/health` & `/version`): 120 req/min per client IP.
+* **Socket.IO Guards**: Per-IP connection cap (`MAX_SOCKETS_PER_IP`, default 25) + per-socket event limits (`room:create` 6/30s, `room:join` / `room:quick_play` 12/10s, `room:update_password` 8/30s).
+* **Reverse Proxy Note**: Rate-limit IP extraction respects `TRUST_PROXY` (`req.ip`), never raw spoofable leftmost `X-Forwarded-For`.
 
 ### Custom Avatar Upload Constraints
 * **Allowed for**: Registered member accounts only (`!user.isGuest`). Guests receive `403 ACCOUNT_REQUIRED_FOR_AVATAR`.
@@ -68,7 +70,7 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | `room:close` | — | Host (Any) | Delete room permanently and disconnect all members |
 | `room:kick_midgame` | `{ targetPlayerId }` | Host (Playing) | Kick human mid-game; bot takes over seat |
 | `spectator:queue_next` | `{ wantsToJoin }` | Spectator | Queue for next round |
-| `spectator:cheer` | `{ targetPlayerId }` | Spectator | Cheer a player live (`cheerCounts`) |
+| `spectator:cheer` | `{ targetPlayerId: string \| null }` | Spectator | Cheer a player live (`cheerCounts`) or pass `null` to un-cheer |
 | `spectator:predict` | `{ targetPlayerId }` | Spectator | Predict round winner once before any player reaches `<= 2` cards (+30 XP if correct) |
 | `game:play_card` | `{ cardId, chosenColor? }` | Active Player | Play a single card |
 | `game:play_cards` | `{ cardIds, chosenColor? }` | Active Player | Play Smart Combo number cards |
@@ -80,7 +82,7 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | `game:choose_swap` | `{ targetPlayerId }` | Active Player | Resolve `7` swap target |
 | `game:choose_target4` | `{ color, targetPlayerId }` | Active Player | Resolve `Wild Target +4` color and victim |
 | `game:wild4_response` | `{ action }` | Victim | `'accept'` or `'challenge'` Wild +4 |
-| `game:call_uno` | — | Player | Call UNO (2 cards on turn, or 1 card) |
+| `game:call_uno` | — | Player | Call UNO (2 cards on turn, 1 card, multi-play combo / `discard_all` pre-call, or stackable `awaiting_wild4_response`) |
 | `game:catch_uno` | `{ targetPlayerId }` | Any Player | Catch vulnerable player (+2 penalty) |
 | `chat:send` | `{ text }` | Any in Room | Send chat message (800ms cooldown) |
 | `emote:send` | `{ emoji }` | Any in Room | Send floating emoji (1200ms cooldown) |
@@ -88,7 +90,7 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | `soundboard:send` | `{ sound }` | Any in Room | Trigger party SFX (`airhorn \| rimshot \| applause \| dramatic`, 3000ms cooldown) |
 
 ### Server → Client
-* `room:state` (`SanitizedRoomState`, includes `inviteToken` and post-match `game.matchHighlights`)
+* `room:state` (`SanitizedRoomState`, includes `inviteToken`, `myRoundXp`, `myPredictedWinnerId`, `myPredictionResult`, `predictionWinners`, `oppositeCards`, `drawPileTopOpposite`, and post-match `game.matchHighlights`, `game.handHistory`, `game.timelineEvents`)
 * `room:closed` (`{ reason: 'HOST_CLOSED' | 'KICKED' | 'ADMIN_CLOSED' | 'ROOM_EXPIRED' }`)
 * `room:nudged` (`NudgeBurst`)
 * `chat:message` (`ChatMessage`)

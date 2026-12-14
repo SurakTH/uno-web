@@ -137,7 +137,7 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   socket.on('room:update_password', (payload, cb) => {
     wrap(cb, async () => {
       checkPasswordRate();
-      return manager.updatePassword(socket, payload?.password ?? null);
+      return manager.updatePassword(socket, String(payload?.password ?? ''));
     });
   });
 
@@ -170,7 +170,13 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
   });
 
   socket.on('spectator:cheer', (payload, cb) => {
-    wrap(cb, () => manager.cheerPlayer(socket, String(payload?.targetPlayerId ?? '')));
+    wrap(cb, () => {
+      const targetId =
+        payload?.targetPlayerId === null || payload?.targetPlayerId === undefined
+          ? null
+          : String(payload.targetPlayerId);
+      return manager.cheerPlayer(socket, targetId);
+    });
   });
 
   socket.on('spectator:predict', (payload, cb) => {

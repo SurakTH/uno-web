@@ -139,6 +139,7 @@ async function resolveValidActiveRoom(userId: string): Promise<string | null> {
 export interface AuthRouterDeps {
   onProfileUpdated?: (user: AuthUser) => Promise<void>;
   onAccountDeleted?: (userId: string) => Promise<void>;
+  onPasswordChanged?: (userId: string, newToken: string) => void | Promise<void>;
 }
 
 const authStrictLimiter = createRateLimiter({
@@ -295,16 +296,8 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       const activeRoomCode = await resolveValidActiveRoom(user.id);
       res.json({ token, user, activeRoomCode });
     } catch (err) {
-      const msg = (err as Error).message;
-      if (msg === 'AVATAR_UPLOAD_DISABLED') {
-        res.status(403).json({ error: msg });
-        return;
-      }
-      if (msg === 'AVATAR_INVALID') {
-        res.status(400).json({ error: msg });
-        return;
-      }
-      res.status(500).json({ error: msg });
+      console.error('[Auth] login error:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
     }
   });
 
@@ -396,18 +389,22 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         isAdmin,
       };
 
+      const existingAccount = !user.isGuest ? await loadAccountById(user.id) : null;
+      if (!user.isGuest && !existingAccount) {
+        await deleteSession(token);
+        res.status(401).json({ error: 'SESSION_EXPIRED' });
+        return;
+      }
+
       const ttl = sessionUser.isGuest ? config.guestSessionTtlSeconds : config.accountSessionTtlSeconds;
       await saveSession(token, sessionUser, ttl);
 
-      if (!sessionUser.isGuest) {
-        const account = await loadAccountById(sessionUser.id);
-        if (account) {
-          account.displayName = sessionUser.displayName;
-          account.avatar = sessionUser.avatar;
-          account.avatarFrame = sessionUser.avatarFrame;
-          account.cardBack = sessionUser.cardBack;
-          await saveAccount(account);
-        }
+      if (existingAccount) {
+        existingAccount.displayName = sessionUser.displayName;
+        existingAccount.avatar = sessionUser.avatar;
+        existingAccount.avatarFrame = sessionUser.avatarFrame;
+        existingAccount.cardBack = sessionUser.cardBack;
+        await saveAccount(existingAccount);
       }
 
       if (deps.onProfileUpdated) {
@@ -445,16 +442,8 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       const history = user.isGuest ? [] : await loadMatchHistory(user.id);
       res.json({ history });
     } catch (err) {
-      const msg = (err as Error).message;
-      if (msg === 'AVATAR_UPLOAD_DISABLED') {
-        res.status(403).json({ error: msg });
-        return;
-      }
-      if (msg === 'AVATAR_INVALID') {
-        res.status(400).json({ error: msg });
-        return;
-      }
-      res.status(500).json({ error: msg });
+      console.error('[Auth] history error:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
     }
   });
 
@@ -494,6 +483,9 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       await saveSession(newToken, user, config.accountSessionTtlSeconds);
       await revokeAllUserSessions(user.id, newToken);
       await deleteSession(token);
+      if (deps.onPasswordChanged) {
+        await Promise.resolve(deps.onPasswordChanged(user.id, newToken)).catch(() => undefined);
+      }
       res.json({ ok: true, token: newToken });
     } catch (err) {
       console.error('[Auth] change-password error:', err);
@@ -544,16 +536,8 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       }
       res.json({ ok: true });
     } catch (err) {
-      const msg = (err as Error).message;
-      if (msg === 'AVATAR_UPLOAD_DISABLED') {
-        res.status(403).json({ error: msg });
-        return;
-      }
-      if (msg === 'AVATAR_INVALID') {
-        res.status(400).json({ error: msg });
-        return;
-      }
-      res.status(500).json({ error: msg });
+      console.error('[Auth] logout error:', err);
+      res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
     }
   });
 

@@ -10,10 +10,33 @@ export interface ServerPolicyOverride {
 
 export const SERVER_BOOT_VERSION = process.env.BUILD_VERSION || Date.now().toString(36);
 
+function parseTrustProxy(raw: string | undefined): number | string | string[] | false {
+  const v = raw?.trim();
+  if (!v) return 1;
+  if (v === 'false' || v === '0') return false;
+  if (v === 'true') {
+    console.warn('[Config] TRUST_PROXY=true is unsafe (allows X-Forwarded-For spoofing); clamping to 1');
+    return 1;
+  }
+  if (/^\d+$/.test(v)) {
+    return Math.max(0, Math.min(5, Number.parseInt(v, 10)));
+  }
+  if (v === 'loopback' || v === 'linklocal' || v === 'uniquelocal') {
+    return v;
+  }
+  const parts = v
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts : 1;
+}
+
 export const config = {
   port: Number.parseInt(process.env.PORT ?? '3001', 10) || 3001,
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
   disconnectGraceMs: Number.parseInt(process.env.DISCONNECT_GRACE_MS ?? '15000', 10) || 15000,
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  maxSocketsPerIp: Math.max(5, Number.parseInt(process.env.MAX_SOCKETS_PER_IP ?? '25', 10) || 25),
   corsOrigins: (process.env.CORS_ORIGIN ?? '')
     .split(',')
     .map((s) => s.trim())

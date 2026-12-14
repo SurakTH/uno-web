@@ -28,7 +28,7 @@ import { attachSocketHandlers } from './socketHandlers.js';
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+app.set('trust proxy', config.trustProxy);
 const corsOrigin = config.corsOrigins.length > 0 ? config.corsOrigins : true;
 app.use(cors({ origin: corsOrigin, credentials: true }));
 app.use(express.json({ limit: '512kb' }));
@@ -52,7 +52,37 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
     origin: corsOrigin,
     credentials: true,
   },
+  maxHttpBufferSize: 64 * 1024,
+  pingInterval: 15_000,
+  pingTimeout: 10_000,
+  allowRequest: (req, callback) => {
+    if (config.corsOrigins.length > 0) {
+      const origin = req.headers.origin;
+      if (origin && !config.corsOrigins.includes(origin)) {
+        callback('ORIGIN_NOT_ALLOWED', false);
+        return;
+      }
+    }
+    callback(null, true);
+  },
 });
+
+const socketsPerIp = new Map<string, number>();
+
+function extractSocketIp(socket: { handshake: { headers: Record<string, unknown>; address: string } }): string {
+  const xff = socket.handshake.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    const parts = xff
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const hops = typeof config.trustProxy === 'number' ? config.trustProxy : 1;
+    if (hops > 0 && parts.length > 0) {
+      return parts[Math.max(0, parts.length - hops)] ?? socket.handshake.address;
+    }
+  }
+  return socket.handshake.address || 'unknown';
+}
 
 const roomManager = new RoomManager(io);
 roomManager.startReaper();
@@ -158,7 +188,8 @@ app.get('/api/admin/overview', async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error('[Server] GET /api/admin/overview error:', err);
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   }
 });
 
@@ -203,7 +234,8 @@ app.patch('/api/admin/policy', async (req, res) => {
     });
     res.json({ ok: true, policy });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    console.error('[Server] PATCH /api/admin/policy error:', err);
+    res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
   }
 });
 
@@ -241,11 +273,17 @@ app.use(
   createAuthRouter({
     onProfileUpdated: (user) => roomManager.syncUserProfileInActiveRoom(user),
     onAccountDeleted: (userId) => roomManager.handleAccountDeleted(userId),
+    onPasswordChanged: (userId, newToken) => roomManager.disconnectOldUserSockets(userId, newToken),
   }),
 );
 
 io.use(async (socket, next) => {
   try {
+    const ip = extractSocketIp(socket);
+    if ((socketsPerIp.get(ip) ?? 0) >= config.maxSocketsPerIp) {
+      return next(new Error('RATE_LIMITED'));
+    }
+
     const token = socket.handshake.auth?.token;
     if (typeof token !== 'string' || !token) {
       return next(new Error('UNAUTHORIZED'));
@@ -261,13 +299,27 @@ io.use(async (socket, next) => {
       }
     }
     socket.data.user = user;
+    socket.data.sessionToken = token;
+    socket.data.clientIp = ip;
     next();
   } catch (err) {
-    next(err as Error);
+    console.error('[Socket Auth] error:', err);
+    next(new Error('INTERNAL_SERVER_ERROR'));
   }
 });
 
 io.on('connection', (socket) => {
+  const ip = (socket.data.clientIp as string | undefined) ?? 'unknown';
+  socketsPerIp.set(ip, (socketsPerIp.get(ip) ?? 0) + 1);
+  socket.once('disconnect', () => {
+    const nextCount = (socketsPerIp.get(ip) ?? 1) - 1;
+    if (nextCount <= 0) {
+      socketsPerIp.delete(ip);
+    } else {
+      socketsPerIp.set(ip, nextCount);
+    }
+  });
+
   const user = socket.data.user;
   roomManager.registerSocket(socket, user);
   attachSocketHandlers(io, roomManager, socket);
