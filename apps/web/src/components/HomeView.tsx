@@ -804,9 +804,9 @@ export function HomeView({
       {/* Native iOS-Style Mobile Bottom Tab Bar (< md) */}
       <nav
         aria-label="Mobile Navigation"
-        className="safe-x landscape-compact-bottomnav fixed right-0 bottom-0 left-0 z-30 border-t border-white/[0.10] bg-[#0c0e17]/92 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-2xl md:hidden"
+        className="landscape-compact-bottomnav fixed right-0 bottom-0 left-0 z-30 border-t border-white/[0.10] bg-[#0c0e17]/92 pt-1.5 pb-[max(0.5rem,calc(env(safe-area-inset-bottom)-8px))] backdrop-blur-2xl md:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 px-2">
+        <div className="safe-x mx-auto grid max-w-md grid-cols-4 gap-1">
           {navTabs.map((tab) => {
             const active = activeTab === tab.id;
             return (

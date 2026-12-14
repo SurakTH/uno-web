@@ -621,7 +621,7 @@ export function GameTable({
                 {copiedInvite ? t('copied') : t('copyLink')}
               </span>
             </button>
-            {room.rules.seriesTargetWins && room.rules.seriesTargetWins > 0 && (
+            {Boolean(room.rules.seriesTargetWins && room.rules.seriesTargetWins > 0) && (
               <div className="flex items-center gap-1 rounded-xl border border-[#ffbe3d]/45 bg-[#ffbe3d]/15 px-2.5 py-1 text-[11px] font-black text-[#ffbe3d] shadow-md backdrop-blur-md">
                 <span className="tabular-nums">
                   {t('seriesScorePill', {
@@ -631,7 +631,7 @@ export function GameTable({
                       room.rules.gameMode === 'team2v2' && room.teamSeriesWins
                         ? Math.max(room.teamSeriesWins.A, room.teamSeriesWins.B)
                         : Math.max(0, ...room.players.map((p) => p.seriesWins ?? 0)),
-                    target: room.rules.seriesTargetWins,
+                    target: room.rules.seriesTargetWins ?? 0,
                   })}
                 </span>
               </div>

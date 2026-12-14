@@ -34,7 +34,7 @@ export function HeaderBar({
           withSafeTop ? 'safe-top' : ''
         }`}
       >
-        <div className="safe-x mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
+        <div className="safe-x mx-auto flex h-14 max-w-6xl items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={onGoHome}
