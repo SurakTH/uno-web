@@ -234,7 +234,7 @@ export function SettingsModal({ open, muted, onToggleMute, onClose, inGame }: Se
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-3 overflow-y-auto px-4 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5">
+        <div className="flex-1 touch-pan-y overscroll-contain space-y-3 overflow-y-auto px-4 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5">
           {tab === 'game' && inGame && (
             <div className="space-y-3">
               {/* Invite Section */}

@@ -276,7 +276,7 @@ export function PlayerHand({
                   setSelectedIds([]);
                   onPlayCards(ids);
                 }}
-                className="flex items-center gap-1 rounded-xl border border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-3.5 py-1 font-display text-xs font-black text-[#0b0d12] shadow hover:scale-105"
+                className="btn-primary-gold flex items-center gap-1 rounded-xl px-3.5 py-1 font-display text-xs font-black"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>{t('playComboBtn', { count: selectedIds.length })}</span>
@@ -364,7 +364,7 @@ export function PlayerHand({
             <button
               type="button"
               onClick={onDrawCard}
-              className="animate-pulse rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-3.5 py-1.5 font-display text-xs font-black text-[#0b0d12] shadow-lg"
+              className="btn-primary-gold animate-pulse rounded-xl px-3.5 py-1.5 font-display text-xs font-black ring-1 ring-white/30"
             >
               {pendingDraw > 0 ? t('acceptPenalty', { count: pendingDraw }) : t('drawNow')}
             </button>
@@ -374,7 +374,7 @@ export function PlayerHand({
             <button
               type="button"
               onClick={onPassTurn}
-              className="rounded-xl border-2 border-white bg-[#10131e]/90 px-4 py-1.5 font-display text-xs font-black text-white shadow-lg transition-transform hover:scale-105 hover:border-[#ffbe3d] sm:text-sm"
+              className="rounded-xl border border-white/25 bg-[#10131e]/90 px-4 py-1.5 font-display text-xs font-black text-white shadow-lg transition-transform hover:scale-105 hover:border-[#ffbe3d] sm:text-sm"
             >
               {t('passTurnBtn')}
             </button>
@@ -384,7 +384,7 @@ export function PlayerHand({
             <button
               type="button"
               onClick={onCallUno}
-              className="animate-pulse rounded-xl border-2 border-white bg-gradient-to-r from-[#e52521] via-[#f97316] to-[#facc15] px-4 py-1.5 font-display text-sm font-black tracking-wider text-white shadow-[0_6px_20px_rgba(229,37,33,0.65)] transition-transform hover:scale-105 sm:px-6 sm:py-2 sm:text-base"
+              className="btn-primary-crimson animate-pulse rounded-xl px-4 py-1.5 font-display text-sm font-black tracking-wider ring-1 ring-white/40 sm:px-6 sm:py-2 sm:text-base"
             >
               {t('unoBtn')}
             </button>
@@ -395,7 +395,7 @@ export function PlayerHand({
       <div className="flex items-end justify-between gap-2">
         {/* Desktop Bottom-Left Self Player Badge */}
         {me && (
-          <div className="relative hidden shrink-0 flex-col items-start sm:flex">
+          <div className="landscape-compact-selfbadge relative hidden shrink-0 flex-col items-start sm:flex">
             {isMyTurn && (
               <div
                 className="pointer-events-none absolute -inset-6 -z-10 flex items-center justify-center"
@@ -460,7 +460,7 @@ export function PlayerHand({
         )}
 
         {/* Swipeable Mobile / Curved Desktop Interactive Card Fan */}
-        <div className="no-scrollbar flex w-full flex-1 touch-pan-x items-end justify-start overflow-x-auto px-5 pt-14 pb-2.5 scroll-px-5 sm:justify-center sm:overflow-visible sm:px-3 sm:pt-9 sm:pb-2">
+        <div className="landscape-compact-cardfan no-scrollbar flex w-full flex-1 touch-pan-x overscroll-x-contain items-end justify-start overflow-x-auto px-5 pt-14 pb-2.5 scroll-px-5 sm:justify-center sm:overflow-visible sm:px-3 sm:pt-9 sm:pb-2">
           <div className="mx-auto flex items-end">
             {displayedHand.map((card, idx) => {
               const selectedOrder = selectedIds.indexOf(card.id);

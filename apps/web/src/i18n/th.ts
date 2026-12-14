@@ -19,7 +19,7 @@ export const th = {
   createRoomBtn: 'สร้างห้อง',
   quickPlayTitle: 'เล่นด่วนกับบอท (1 คลิก)',
   quickPlayDesc: 'เปิดโต๊ะสุ่มบอท 3 ระดับและเริ่มเกมทันที',
-  quickPlayBtn: '⚡ เล่นด่วนเลย!',
+  quickPlayBtn: 'เล่นด่วนกับบอท',
   roomNamePlaceholder: 'ชื่อห้อง (ไม่บังคับ) เช่น ห้องฮาเฮ',
   leaderboardTitle: '🏆 กระดานจัดอันดับ (Top 10)',
   noLeaderboard: 'ยังไม่มีสถิติ — สมัครสมาชิกแล้วเล่นเพื่อขึ้นอันดับ!',
@@ -697,6 +697,8 @@ export const th = {
   settingsInviteSection: 'ชวนเพื่อนเข้าห้อง',
   settingsControlsSection: 'การควบคุม & หน้าจอ',
   settingsMasterSound: 'เสียงทั้งหมด',
+  tabCreateRoom: 'สร้างห้องใหม่',
+  tabJoinCode: 'ใส่รหัสห้อง',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

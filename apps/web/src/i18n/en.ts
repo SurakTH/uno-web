@@ -20,7 +20,7 @@ export const en: TranslationDict = {
   createRoomBtn: 'Create Room',
   quickPlayTitle: 'Quick Play vs Bots',
   quickPlayDesc: 'Jump straight into a 4-player match with 3 AI bots in 1 click',
-  quickPlayBtn: '⚡ Quick Play!',
+  quickPlayBtn: 'Quick Play vs Bots',
   roomNamePlaceholder: 'Room name (optional) e.g. Friday Night',
   leaderboardTitle: '🏆 Leaderboard (Top 10)',
   noLeaderboard: 'No stats yet — register and win to claim the #1 spot!',
@@ -691,4 +691,6 @@ export const en: TranslationDict = {
   settingsInviteSection: 'Invite Friends',
   settingsControlsSection: 'Controls & Screen',
   settingsMasterSound: 'Master Sound',
+  tabCreateRoom: 'Create Room',
+  tabJoinCode: 'Join by Code',
 };

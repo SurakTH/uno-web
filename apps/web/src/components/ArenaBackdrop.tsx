@@ -5,6 +5,7 @@ import { usePreferences } from '../lib/preferences.tsx';
 interface ArenaBackdropProps {
   activeColor?: CardColor;
   darkSide?: boolean;
+  variant?: 'game' | 'lounge';
 }
 
 const ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: string }> = {
@@ -60,7 +61,11 @@ const DARK_ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: st
   },
 };
 
-export function ArenaBackdrop({ activeColor = 'red', darkSide = false }: ArenaBackdropProps) {
+export function ArenaBackdrop({
+  activeColor = 'red',
+  darkSide = false,
+  variant = 'game',
+}: ArenaBackdropProps) {
   const { arenaTheme } = usePreferences();
   const palette = darkSide ? DARK_ARENA_THEMES : ARENA_THEMES;
   const theme = palette[activeColor] ?? palette.red;
@@ -69,6 +74,30 @@ export function ArenaBackdrop({ activeColor = 'red', darkSide = false }: ArenaBa
   useEffect(() => {
     setWaveKey((k) => k + 1);
   }, [activeColor]);
+
+  if (variant === 'lounge') {
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#09080f]"
+        aria-hidden="true"
+      >
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 85% 55% at 50% 12%, rgba(185, 28, 28, 0.52) 0%, rgba(127, 29, 29, 0.24) 38%, rgba(13, 10, 18, 0.96) 78%, #09080f 100%)',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 18%, rgba(255, 190, 61, 0.14) 0%, transparent 45%)',
+          }}
+        />
+      </div>
+    );
+  }
 
   if (arenaTheme === 'emerald') {
     return (

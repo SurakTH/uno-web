@@ -113,7 +113,7 @@ export function ChatAndEmotes({
         )}
       </div>
 
-      <div className="flex-1 space-y-1.5 overflow-y-auto pr-1 text-sm">
+      <div className="flex-1 touch-pan-y overscroll-contain space-y-1.5 overflow-y-auto pr-1 text-sm">
         {tab === 'chat' ? (
           chat.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">{t('noMessages')}</div>
@@ -150,7 +150,7 @@ export function ChatAndEmotes({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={t('chatPlaceholder')}
-            className="w-full rounded-xl border border-white/20 bg-black/50 px-3 py-1.5 text-sm text-white outline-none focus:border-[#ffbe3d]"
+            className="w-full rounded-xl border border-white/20 bg-black/50 px-3 py-1.5 text-base text-white outline-none focus:border-[#ffbe3d] sm:text-sm"
           />
           <button
             type="submit"
@@ -186,7 +186,7 @@ export function ChatAndEmotes({
           </button>
 
           {openEmotes && (
-            <div className="absolute top-11 right-0 z-50 w-64 rounded-2xl border-2 border-white/30 bg-[#10131e]/95 p-2 shadow-2xl backdrop-blur-xl">
+            <div className="absolute top-11 right-0 z-50 w-64 touch-pan-y overscroll-contain rounded-2xl border border-white/20 bg-[#10131e]/95 p-2 shadow-2xl backdrop-blur-xl">
               <div className="flex items-center justify-between gap-1">
                 {QUICK_EMOTES.map((emoji) => (
                   <button

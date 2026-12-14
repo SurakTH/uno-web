@@ -369,7 +369,7 @@ export function AccountView({
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-2xl border-2 border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] py-3 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.01] disabled:opacity-50"
+              className="btn-primary-cyan w-full rounded-2xl py-3 font-display text-base font-black disabled:opacity-50"
             >
               {authMode === 'login' ? t('loginBtn') : t('registerBtn')}
             </button>
@@ -382,7 +382,7 @@ export function AccountView({
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       {/* Left Profile Summary Card */}
-      <aside className="flex flex-col justify-between rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-6 shadow-2xl backdrop-blur-xl lg:col-span-4">
+      <aside className="glass-panel flex flex-col justify-between rounded-3xl p-6 lg:col-span-4">
         <div>
           <div className="flex flex-col items-center text-center">
             <AvatarPortrait

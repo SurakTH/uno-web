@@ -30,7 +30,7 @@ export function HeaderBar({
   return (
     <>
       <header
-        className={`sticky top-0 z-30 border-b border-white/20 bg-[#10131e]/88 backdrop-blur-xl ${
+        className={`sticky top-0 z-30 border-b border-white/[0.08] bg-[#0c0e17]/84 backdrop-blur-2xl ${
           withSafeTop ? 'safe-top' : ''
         }`}
       >
@@ -38,9 +38,9 @@ export function HeaderBar({
           <button
             type="button"
             onClick={onGoHome}
-            className="flex min-w-0 items-center gap-2 text-left transition-opacity hover:opacity-90 sm:gap-2.5"
+            className="flex min-w-0 items-center gap-2.5 text-left transition-opacity hover:opacity-90"
           >
-            <div className="flex h-8 w-8 shrink-0 -rotate-6 items-center justify-center rounded-xl border-2 border-white bg-gradient-to-br from-[#ff3b30] to-[#b91c1c] font-display text-[11px] font-black text-[#ffd426] shadow-md sm:h-9 sm:w-9 sm:text-xs">
+            <div className="flex h-8 w-8 shrink-0 -rotate-6 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff3b30] to-[#b91c1c] font-display text-[11px] font-black text-[#ffd426] shadow-[0_6px_16px_rgba(220,38,38,0.45),inset_0_1px_0_rgba(255,255,255,0.35)] sm:h-9 sm:w-9 sm:text-xs">
               UNO
             </div>
             <span className="truncate font-display text-base font-black tracking-tight text-white sm:text-lg">
@@ -68,7 +68,7 @@ export function HeaderBar({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-black/45 pr-3 pl-1.5 text-sm font-bold text-white transition-colors duration-150 hover:border-[#ffbe3d]"
+            className="flex h-9 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] pr-3 pl-1.5 text-sm font-bold text-white transition-colors duration-150 hover:border-white/30"
           >
             {user ? (
               <>

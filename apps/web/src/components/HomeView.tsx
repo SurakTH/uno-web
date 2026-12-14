@@ -88,6 +88,7 @@ export function HomeView({
   const { t } = useI18n();
   const [joinCode, setJoinCode] = useState('');
   const [roomName, setRoomName] = useState('');
+  const [playMode, setPlayMode] = useState<'create' | 'join'>('create');
   const [passwordModal, setPasswordModal] = useState<{ code: string; wrong?: boolean } | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [isPublic, setIsPublic] = useState(true);
@@ -270,12 +271,12 @@ export function HomeView({
 
   return (
     <>
-      <ArenaBackdrop activeColor="red" />
-      <main className="safe-x mx-auto max-w-5xl px-3 pt-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-8 sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
-        {/* Clean Pill Navigation Bar */}
+      <ArenaBackdrop activeColor="red" variant="lounge" />
+      <main className="safe-x mx-auto max-w-5xl px-3 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-7 md:pb-10">
+        {/* Desktop Pill Navigation Bar (>= md) */}
         <nav
           aria-label="Home Navigation"
-          className="mx-auto mb-5 flex max-w-2xl items-center justify-center gap-1 rounded-2xl border border-white/25 bg-[#10131e]/85 p-1 shadow-xl backdrop-blur-xl sm:mb-7 sm:gap-1.5 sm:p-1.5"
+          className="glass-panel mx-auto mb-7 hidden max-w-xl items-center justify-center gap-1.5 rounded-2xl p-1.5 md:flex"
         >
           {navTabs.map((tab) => {
             const active = activeTab === tab.id;
@@ -287,10 +288,10 @@ export function HomeView({
                   setError(null);
                   onChangeTab(tab.id);
                 }}
-                className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-bold transition-all sm:gap-1.5 sm:px-3 sm:text-sm ${
+                className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${
                   active
-                    ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12] shadow-md'
-                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                    ? 'btn-primary-gold shadow-md'
+                    : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
                 {tab.icon}
@@ -366,138 +367,152 @@ export function HomeView({
           </div>
         )}
 
-        {/* TAB 1: PLAY (Clean, Airy 2-Card Stage) */}
+        {/* TAB 1: PLAY (Fits 1 iPhone Portrait Screen + Sleek 2-Col Landscape/Desktop) */}
         {activeTab === 'play' && (
-          <div className="mx-auto max-w-3xl">
-            {/* Compact Hero */}
-            <div className="mb-7 flex flex-col items-center text-center">
-              <div className="mb-3 flex items-center justify-center" aria-hidden="true">
-                <div className="-mr-4 -rotate-12">
-                  <UnoCard card={{ id: 'deco1', color: 'red', value: 'reverse' }} size="sm" />
-                </div>
-                <div className="z-10 -translate-y-2">
-                  <UnoCard card={{ id: 'deco2', color: 'wild', value: 'wild4' }} size="sm" />
-                </div>
-                <div className="-ml-4 rotate-12">
-                  <UnoCard card={{ id: 'deco3', color: 'blue', value: 'draw2' }} size="sm" />
-                </div>
-              </div>
-              <h1 className="font-display text-3xl font-black tracking-tight text-white drop-shadow-md sm:text-4xl">
-                {t('homeTitle')}
-              </h1>
-              <p className="mt-1.5 max-w-lg text-sm text-white/85 sm:text-base">
-                {t('homeSubtitle')}
-              </p>
-            </div>
-
-            <div className="grid gap-6 md:grid-cols-2">
-              {/* Card A: Quick Play + Create Room */}
-              <section className="flex flex-col justify-between rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-6 shadow-2xl backdrop-blur-xl">
-                <div>
-                  <button
-                    type="button"
-                    disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
-                    onClick={handleQuickPlay}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] py-3.5 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-50"
-                  >
-                    <Zap className="h-5 w-5 fill-current" />
-                    <span>{t('quickPlayBtn')}</span>
-                  </button>
-                  <p className="mt-1.5 text-center text-xs text-slate-400">{t('quickPlayDesc')}</p>
-
-                  <div className="my-5 flex items-center gap-3 text-xs font-bold text-slate-400">
-                    <span className="h-px flex-1 bg-white/15" />
-                    <span>{t('orCreateRoom')}</span>
-                    <span className="h-px flex-1 bg-white/15" />
+          <div className="mx-auto max-w-4xl">
+            <div className="grid gap-5 sm:grid-cols-12 sm:items-center sm:gap-7">
+              {/* Left / Top Hero Stage + Primary Quick Play */}
+              <div className="flex flex-col items-center text-center sm:col-span-5">
+                <div className="relative mb-3 flex items-center justify-center" aria-hidden="true">
+                  <div className="pointer-events-none absolute -inset-4 rounded-full bg-[#ffbe3d]/15 blur-2xl" />
+                  <div className="-mr-4 -rotate-12">
+                    <UnoCard card={{ id: 'deco1', color: 'red', value: 'reverse' }} size="sm" />
                   </div>
-
-                  <input
-                    type="text"
-                    name="uno-room-name"
-                    autoComplete="off"
-                    maxLength={32}
-                    value={roomName}
-                    onChange={(e) => setRoomName(e.target.value)}
-                    placeholder={t('roomNamePlaceholder')}
-                    className="w-full rounded-2xl border border-white/20 bg-black/45 px-4 py-2.5 text-base font-semibold text-white placeholder:text-slate-400 outline-none focus:border-[#ffbe3d] sm:text-sm"
-                  />
-
-                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
-                    <button
-                      type="button"
-                      onClick={() => setIsPublic(true)}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
-                        isPublic ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Globe className="h-3.5 w-3.5" />
-                      <span>{t('publicBadge')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsPublic(false)}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl py-2 transition-colors ${
-                        !isPublic
-                          ? 'bg-[#ffbe3d] text-[#0b0d12]'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Lock className="h-3.5 w-3.5" />
-                      <span>{t('privateBadge')}</span>
-                    </button>
+                  <div className="z-10 -translate-y-2">
+                    <UnoCard card={{ id: 'deco2', color: 'wild', value: 'wild4' }} size="sm" />
+                  </div>
+                  <div className="-ml-4 rotate-12">
+                    <UnoCard card={{ id: 'deco3', color: 'blue', value: 'draw2' }} size="sm" />
                   </div>
                 </div>
+
+                <h1 className="font-display text-2xl font-black tracking-tight text-white drop-shadow sm:text-3xl">
+                  {t('homeTitle')}
+                </h1>
+                <p className="mt-1 max-w-xs text-xs leading-relaxed text-slate-300/90 sm:text-sm">
+                  {t('homeSubtitle')}
+                </p>
 
                 <button
                   type="button"
                   disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
-                  onClick={handleCreate}
-                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-3 font-display text-base font-black text-[#0b0d12] shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-50"
+                  onClick={handleQuickPlay}
+                  className="btn-primary-crimson mt-4 flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-display text-base font-black disabled:opacity-50"
                 >
-                  <Plus className="h-5 w-5" />
-                  <span>{t('createRoomBtn')}</span>
+                  <Zap className="h-5 w-5 fill-current" />
+                  <span>{t('quickPlayBtn')}</span>
                 </button>
-              </section>
+                <p className="mt-1.5 text-[11px] text-slate-400">{t('quickPlayDesc')}</p>
+              </div>
 
-              {/* Card B: Join Room by Code + Browse Public Rooms */}
-              <section className="flex flex-col justify-between rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-6 shadow-2xl backdrop-blur-xl">
-                <div>
-                  <h2 className="font-display text-xl font-black text-white">
-                    {t('joinRoomTitle')}
-                  </h2>
-                  <p className="mt-1.5 text-sm text-slate-300">{t('joinRoomDesc')}</p>
+              {/* Right / Bottom Unified Create-or-Join Glass Card */}
+              <section className="glass-panel rounded-3xl p-4 sm:col-span-7 sm:p-6">
+                <div className="mb-4 grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/45 p-1 text-xs font-bold sm:text-sm">
+                  <button
+                    type="button"
+                    onClick={() => setPlayMode('create')}
+                    className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 transition-colors ${
+                      playMode === 'create'
+                        ? 'btn-primary-gold'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Plus className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{t('tabCreateRoom')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlayMode('join')}
+                    className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 transition-colors ${
+                      playMode === 'join'
+                        ? 'btn-primary-cyan'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <ArrowRight className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{t('tabJoinCode')}</span>
+                  </button>
+                </div>
 
-                  <form onSubmit={handleJoin} className="mt-5 space-y-3">
+                {playMode === 'create' ? (
+                  <div className="space-y-3">
+                    <input
+                      type="text"
+                      name="uno-room-name"
+                      autoComplete="off"
+                      maxLength={32}
+                      value={roomName}
+                      onChange={(e) => setRoomName(e.target.value)}
+                      placeholder={t('roomNamePlaceholder')}
+                      className="w-full rounded-2xl border border-white/15 bg-black/45 px-4 py-3 text-base font-semibold text-white placeholder:text-slate-400 outline-none focus:border-[#ffbe3d] sm:text-sm"
+                    />
+
+                    <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-black/45 p-1 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setIsPublic(true)}
+                        className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl transition-colors ${
+                          isPublic ? 'bg-[#28d4f0] text-[#0b0d12]' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Globe className="h-3.5 w-3.5" />
+                        <span>{t('publicBadge')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsPublic(false)}
+                        className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl transition-colors ${
+                          !isPublic ? 'bg-[#ffbe3d] text-[#0b0d12]' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>{t('privateBadge')}</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
+                      onClick={handleCreate}
+                      className="btn-primary-gold flex w-full items-center justify-center gap-2 rounded-2xl py-3 font-display text-base font-black disabled:opacity-50"
+                    >
+                      <Plus className="h-5 w-5" />
+                      <span>{t('createRoomBtn')}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleJoin} className="space-y-3">
+                    <p className="text-xs text-slate-300">{t('joinRoomDesc')}</p>
                     <input
                       type="text"
                       maxLength={8}
                       value={joinCode}
                       onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                       placeholder={t('roomCodePlaceholder')}
-                      className="tabular-nums w-full rounded-2xl border-2 border-white/20 bg-black/50 px-4 py-3 text-center text-lg font-black uppercase tracking-widest text-white placeholder:text-sm placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400 outline-none focus:border-[#28d4f0]"
+                      className="tabular-nums w-full rounded-2xl border border-white/15 bg-black/50 px-4 py-3 text-center text-lg font-black uppercase tracking-widest text-white placeholder:text-sm placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400 outline-none focus:border-[#28d4f0]"
                     />
                     <button
                       type="submit"
                       disabled={busy || !joinCode.trim() || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] py-3 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-40"
+                      className="btn-primary-cyan flex w-full items-center justify-center gap-2 rounded-2xl py-3 font-display text-base font-black disabled:opacity-40"
                     >
                       <span>{t('joinRoomBtn')}</span>
                       <ArrowRight className="h-4 w-4" />
                     </button>
-                  </form>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => onChangeTab('rooms')}
-                  className="mt-6 flex w-full items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-sm font-bold text-slate-200 transition-colors hover:border-[#28d4f0] hover:bg-[#28d4f0]/10 hover:text-white"
-                >
-                  <span className="flex items-center gap-2">
-                    <Compass className="h-4 w-4 text-[#28d4f0]" />
-                    <span>{t('browsePublicCta', { count: publicRooms.length })}</span>
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-[#28d4f0]" />
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeTab('rooms')}
+                      className="flex w-full items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-slate-200 transition-colors hover:border-[#28d4f0]/50 hover:bg-[#28d4f0]/10 hover:text-white"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Compass className="h-4 w-4 text-[#28d4f0]" />
+                        <span>{t('browsePublicCta', { count: publicRooms.length })}</span>
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 text-[#28d4f0]" />
+                    </button>
+                  </form>
+                )}
               </section>
             </div>
           </div>
@@ -505,7 +520,7 @@ export function HomeView({
 
         {/* TAB 2: PUBLIC ROOMS */}
         {activeTab === 'rooms' && (
-          <section className="mx-auto max-w-4xl rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl sm:p-6">
+          <section className="glass-panel mx-auto max-w-4xl rounded-3xl p-4 sm:p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-xl font-black text-white">
@@ -654,10 +669,8 @@ export function HomeView({
                           type="button"
                           disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
                           onClick={() => void attemptJoin(r.code, undefined, r.hasPassword)}
-                          className={`flex shrink-0 items-center gap-1 rounded-xl border border-white/80 px-3.5 py-2 font-display text-xs font-black shadow transition-transform hover:scale-105 disabled:opacity-40 ${
-                            isLobby
-                              ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
-                              : 'bg-gradient-to-r from-[#28d4f0] to-[#0284c7] text-white'
+                          className={`flex shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 font-display text-xs font-black disabled:opacity-40 ${
+                            isLobby ? 'btn-primary-gold' : 'btn-primary-cyan'
                           }`}
                         >
                           {!isLobby && <Eye className="h-3.5 w-3.5" />}
@@ -687,7 +700,7 @@ export function HomeView({
 
         {/* TAB 3: LEADERBOARD */}
         {activeTab === 'leaderboard' && (
-          <section className="mx-auto max-w-3xl rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl sm:p-6">
+          <section className="glass-panel mx-auto max-w-3xl rounded-3xl p-4 sm:p-6">
             <h2 className="mb-5 text-center font-display text-2xl font-black text-white">
               {t('leaderboardTitle')}
             </h2>
@@ -787,6 +800,47 @@ export function HomeView({
           </Suspense>
         )}
       </main>
+
+      {/* Native iOS-Style Mobile Bottom Tab Bar (< md) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="safe-x landscape-compact-bottomnav fixed right-0 bottom-0 left-0 z-30 border-t border-white/[0.10] bg-[#0c0e17]/92 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-2xl md:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 px-2">
+          {navTabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  onChangeTab(tab.id);
+                }}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition-colors ${
+                  active ? 'text-[#ffbe3d]' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {active && (
+                  <span
+                    className="absolute top-0 h-0.5 w-6 rounded-full bg-[#ffbe3d]"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="relative">
+                  {tab.icon}
+                  {tab.badge !== undefined && (
+                    <span className="absolute -top-1.5 -right-2.5 rounded-full bg-[#28d4f0] px-1 text-[9px] font-black leading-tight text-[#0b0d12] tabular-nums">
+                      {tab.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="max-w-[72px] truncate">{t(tab.labelKey)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Room Password Prompt Modal */}
       {passwordModal && (

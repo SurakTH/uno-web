@@ -396,7 +396,7 @@ export function LobbyView({
 
   return (
     <>
-      <ArenaBackdrop activeColor="red" />
+      <ArenaBackdrop activeColor="red" variant="lounge" />
       <main className="safe-x mx-auto max-w-6xl px-3 pt-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-5 sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
         {/* Nudge Toast for Unready Players */}
         {nudge && nudge.targetPlayerId === room.myPlayerId && (
@@ -415,7 +415,7 @@ export function LobbyView({
         )}
 
         {/* Compact Room Header */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-white/25 bg-[#10131e]/88 px-4 py-3.5 shadow-2xl backdrop-blur-xl sm:mb-5 sm:px-5 sm:py-4">
+        <div className="glass-panel mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl px-4 py-3.5 sm:mb-5 sm:px-5 sm:py-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {isHost ? (
@@ -561,7 +561,7 @@ export function LobbyView({
         {/* Balanced 2-Column Lobby Workspace */}
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Left: Players & Ready / Start CTA */}
-          <section className="flex flex-col justify-between space-y-4 rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl lg:col-span-6">
+          <section className="glass-panel flex flex-col justify-between space-y-4 rounded-3xl p-5 lg:col-span-6">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -746,12 +746,10 @@ export function LobbyView({
                   type="button"
                   disabled={room.players.length < 2 || team2v2Blocked}
                   onClick={() => void handleHostStartClick()}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-white py-3.5 font-display text-sm font-black shadow-xl transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-40 sm:text-base ${
+                  className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-display text-sm font-black disabled:cursor-not-allowed disabled:opacity-40 sm:text-base ${
                     forceClicks === 2
-                      ? 'animate-pulse bg-gradient-to-r from-red-600 to-orange-500 text-white'
-                      : forceClicks === 1
-                        ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0b0d12]'
-                        : 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
+                      ? 'btn-primary-crimson animate-pulse'
+                      : 'btn-primary-gold'
                   }`}
                 >
                   <Play className="h-5 w-5 shrink-0 fill-current" />
@@ -787,7 +785,7 @@ export function LobbyView({
           </section>
 
           {/* Right: Clean 3-Tab Settings & Chat (Zero-Overflow Layout) */}
-          <section className="rounded-3xl border-2 border-white/25 bg-[#10131e]/88 p-5 shadow-2xl backdrop-blur-xl lg:col-span-6">
+          <section className="glass-panel rounded-3xl p-5 lg:col-span-6">
             <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
               <button
                 type="button"

@@ -233,6 +233,22 @@ function UnoAppInner() {
   const inActiveGame = Boolean(room && room.status !== 'lobby');
   const hasTopBanner = Boolean(updateAvailable || (showAnnouncement && activeAnnouncement));
 
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    if (inActiveGame) {
+      html.classList.add('game-viewport-lock');
+      body.classList.add('game-viewport-lock');
+    } else {
+      html.classList.remove('game-viewport-lock');
+      body.classList.remove('game-viewport-lock');
+    }
+    return () => {
+      html.classList.remove('game-viewport-lock');
+      body.classList.remove('game-viewport-lock');
+    };
+  }, [inActiveGame]);
+
   return (
     <div className={inActiveGame ? 'flex h-dvh flex-col overflow-hidden' : 'min-h-dvh'}>
       {updateAvailable && (

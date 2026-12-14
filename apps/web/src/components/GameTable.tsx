@@ -461,7 +461,7 @@ export function GameTable({
   const colorDotCls = (darkSide ? DARK_COLOR_DOT : COLOR_DOT)[game.activeColor];
 
   return (
-    <div className="relative flex h-full min-h-0 flex-1 w-full flex-col justify-between overflow-hidden select-none">
+    <div className="relative flex h-full min-h-0 flex-1 w-full touch-none overscroll-none flex-col justify-between overflow-hidden select-none">
       <ArenaBackdrop activeColor={game.activeColor} darkSide={darkSide} />
       <ChaosEventSpotlight event={game.lastDisruptionEvent} darkSide={darkSide} />
 
@@ -499,7 +499,7 @@ export function GameTable({
       >
         {/* Top-Left Dark Glass HUD Pill + Chaos Disruption Pill */}
         <div className="flex flex-col gap-1">
-          <div className="relative overflow-hidden rounded-2xl border-2 border-white/80 bg-[#101218]/92 px-3 py-1.5 shadow-xl backdrop-blur-md sm:px-3.5">
+          <div className="relative overflow-hidden rounded-2xl border border-white/20 bg-[#0d101a]/88 px-3 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md sm:px-3.5">
             <div className="flex items-center gap-2">
               <span
                 className={`h-3 w-3 shrink-0 rounded-full border border-white sm:h-3.5 sm:w-3.5 ${colorDotCls}`}
@@ -786,7 +786,7 @@ export function GameTable({
       )}
 
       {/* Mobile Single-Row Scrollable Opponent Strip (< lg) */}
-      <div className="landscape-compact-opponents safe-x no-scrollbar relative z-20 flex flex-nowrap items-center justify-start gap-2 overflow-x-auto px-3 pt-4 pb-1.5 sm:justify-center sm:pt-3 lg:hidden">
+      <div className="landscape-compact-opponents safe-x no-scrollbar relative z-20 flex flex-nowrap touch-pan-x overscroll-x-contain items-center justify-start gap-2 overflow-x-auto px-3 pt-4 pb-1.5 sm:justify-center sm:pt-3 lg:hidden">
         {opponents.map((opp) => (
           <OpponentSeat
             key={opp.id}
@@ -1212,7 +1212,7 @@ export function GameTable({
                   <X className="h-5 w-5" />
                 </button>
               </div>
-              <div className="flex max-h-[55dvh] flex-wrap justify-center gap-2 overflow-y-auto py-1">
+              <div className="flex max-h-[55dvh] touch-pan-y overscroll-contain flex-wrap justify-center gap-2 overflow-y-auto py-1">
                 {inspected.oppositeCards.map((face, idx) => (
                   <UnoCard
                     key={`${inspected.id}_opp_${idx}`}
