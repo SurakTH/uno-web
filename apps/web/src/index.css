@@ -395,6 +395,41 @@ body {
   animation: deckShuffle 0.85s ease-in-out;
 }
 
+/* iOS PWA Safe Area & Short Landscape Phone Utilities */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.safe-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+@media (max-height: 520px) {
+  .landscape-compact-hud {
+    padding-top: max(0.25rem, env(safe-area-inset-top, 0px)) !important;
+  }
+  .landscape-compact-opponents {
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.125rem !important;
+  }
+  .landscape-compact-arena {
+    padding-top: 0.125rem !important;
+    padding-bottom: 0.125rem !important;
+    transform: scale(0.74);
+    transform-origin: center center;
+  }
+  .landscape-hide-hint {
+    display: none !important;
+  }
+  .landscape-compact-hand {
+    padding-top: 0 !important;
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

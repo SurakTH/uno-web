@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Bot, Check, Crown, Eye, Flag, Hand, HelpCircle, Info, Link2, Lock, LogOut, Maximize2, Menu, Minimize2, Pause, Play, QrCode, Share2, Smartphone, UserX, Volume2, VolumeX, X, XOctagon, Zap } from 'lucide-react';
+import { Bot, Check, Crown, Eye, Flag, Info, Link2, Lock, Pause, Play, UserX, Volume2, X, XOctagon, Zap } from 'lucide-react';
 import type { Card, CardColor, EmoteBurst, SanitizedRoomState, SoundboardBurst, SoundboardKey, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { useMobileDisplay } from '../hooks/useMobileDisplay.ts';
-import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
-import { canNativeShare, shareRoomInvite } from '../lib/share.ts';
+import { usePreferences } from '../lib/preferences.tsx';
 import { triggerHaptic } from '../lib/haptics.ts';
 import { soundEngine } from '../lib/sound.ts';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { ArenaCenter, type SeatDirection } from './ArenaCenter.tsx';
-import { AudioPopover } from './AudioPopover.tsx';
 import { SwapTargetModal, Target4Modal, Wild4Prompt, WildColorModal } from './ActionOverlays.tsx';
 import { ChaosEventSpotlight } from './ChaosEventSpotlight.tsx';
 import { ChatAndEmotes } from './ChatAndEmotes.tsx';
@@ -17,12 +15,14 @@ import { OpponentSeat } from './OpponentSeat.tsx';
 import { PlayerHand } from './PlayerHand.tsx';
 import { QrModal } from './QrModal.tsx';
 import { RulesModal } from './RulesModal.tsx';
+import { SettingsButton, SettingsModal } from './SettingsModal.tsx';
 import { SpectatorBanner } from './SpectatorBanner.tsx';
 import { UnoCard } from './UnoCard.tsx';
 import { WinnerModal } from './WinnerModal.tsx';
 
 interface GameTableProps {
   room: SanitizedRoomState;
+  hasTopBanner?: boolean;
   emotes: EmoteBurst[];
   taunts: TauntBurst[];
   soundboard: SoundboardBurst | null;
@@ -72,6 +72,7 @@ const DARK_COLOR_DOT: Record<CardColor, string> = {
 
 export function GameTable({
   room,
+  hasTopBanner = false,
   emotes,
   taunts,
   soundboard,
@@ -104,18 +105,11 @@ export function GameTable({
   onSendTaunt,
   onSendSoundboard,
 }: GameTableProps) {
-  const { lang, setLang, t } = useI18n();
+  const { t } = useI18n();
   const {
-    arenaTheme,
-    setArenaTheme,
-    colorblindMode,
-    setColorblindMode,
-    tapToConfirm,
-    setTapToConfirm,
     wakeLockEnabled,
     setWakeLockEnabled,
     turnNotifications,
-    setTurnNotifications,
   } = usePreferences();
   const {
     canFullscreen,
@@ -128,7 +122,7 @@ export function GameTable({
   const [showTurnFlash, setShowTurnFlash] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [hostMenuOpen, setHostMenuOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [chaosInfoOpen, setChaosInfoOpen] = useState(false);
   const [flipBanner, setFlipBanner] = useState<'dark' | 'light' | null>(null);
@@ -366,7 +360,7 @@ export function GameTable({
       rulesOpen ||
       qrOpen ||
       hostMenuOpen ||
-      mobileMenuOpen ||
+      settingsOpen ||
       chaosInfoOpen ||
       Boolean(inspectedOppId) ||
       Boolean(confirmAction);
@@ -378,7 +372,7 @@ export function GameTable({
         setRulesOpen(false);
         setQrOpen(false);
         setHostMenuOpen(false);
-        setMobileMenuOpen(false);
+        setSettingsOpen(false);
         setChaosInfoOpen(false);
         setInspectedOppId(null);
         setConfirmAction(null);
@@ -404,7 +398,7 @@ export function GameTable({
     rulesOpen,
     qrOpen,
     hostMenuOpen,
-    mobileMenuOpen,
+    settingsOpen,
     chaosInfoOpen,
     inspectedOppId,
     confirmAction,
@@ -448,16 +442,6 @@ export function GameTable({
     }, 1800);
   };
 
-  const handleToggleTurnNotifications = async () => {
-    if (typeof Notification === 'undefined') return;
-    if (!turnNotifications && Notification.permission === 'default') {
-      const perm = await Notification.requestPermission().catch(() => 'denied');
-      if (perm !== 'granted') return;
-    }
-    if (!turnNotifications && Notification.permission === 'denied') return;
-    setTurnNotifications(!turnNotifications);
-  };
-
   const darkSide = game.flipSide === 'dark';
   const bannedColorLabel = bannedColor
     ? t(
@@ -482,7 +466,7 @@ export function GameTable({
       <ChaosEventSpotlight event={game.lastDisruptionEvent} darkSide={darkSide} />
 
       {flipBanner && (
-        <div className="animate-turn-flash pointer-events-none fixed top-36 left-1/2 z-40 -translate-x-1/2">
+        <div className="animate-turn-flash pointer-events-none fixed top-[calc(8.5rem+env(safe-area-inset-top))] left-1/2 z-40 -translate-x-1/2">
           <div
             className={`rounded-full border-2 border-white px-5 py-1.5 font-display text-sm font-black shadow-2xl sm:text-lg ${
               flipBanner === 'dark'
@@ -506,7 +490,13 @@ export function GameTable({
       )}
 
       {/* Top HUD Row */}
-      <div className="relative z-30 flex items-start justify-between gap-2 px-3 pt-2.5 sm:px-5 sm:pt-4">
+      <div
+        className={`landscape-compact-hud relative z-30 flex items-start justify-between gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] ${
+          hasTopBanner
+            ? 'pt-2 sm:pt-3'
+            : 'pt-[max(0.625rem,env(safe-area-inset-top))] sm:pt-[max(0.85rem,env(safe-area-inset-top))]'
+        }`}
+      >
         {/* Top-Left Dark Glass HUD Pill + Chaos Disruption Pill */}
         <div className="flex flex-col gap-1">
           <div className="relative overflow-hidden rounded-2xl border-2 border-white/80 bg-[#101218]/92 px-3 py-1.5 shadow-xl backdrop-blur-md sm:px-3.5">
@@ -674,17 +664,7 @@ export function GameTable({
             onSendSoundboard={onSendSoundboard}
           />
 
-          {/* Mobile Single Drawer Trigger (< sm) */}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label={t('mobileMenuTitle')}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/85 text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d] sm:hidden"
-          >
-            <Menu className="h-4 w-4" />
-          </button>
-
-          {/* Desktop Action Cluster (>= sm) */}
+          {/* Quick Host & Auto-Play shortcuts on Landscape / Desktop (>= sm) */}
           <div className="hidden items-center gap-1.5 sm:flex sm:gap-2">
             {me?.isHost && game.phase !== 'finished' && (
               <>
@@ -714,16 +694,6 @@ export function GameTable({
               </>
             )}
 
-            <button
-              type="button"
-              onClick={() => setRulesOpen(true)}
-              title={t('rulesSheetTitle')}
-              aria-label={t('rulesSheetTitle')}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/80 text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d]"
-            >
-              <HelpCircle className="h-4 w-4 text-[#28d4f0]" />
-            </button>
-
             {room.rules.allowAutoPlay && !room.isSpectator && (
               <button
                 type="button"
@@ -739,39 +709,10 @@ export function GameTable({
                 <Bot className="h-4 w-4" />
               </button>
             )}
-
-            {canFullscreen && (
-              <button
-                type="button"
-                onClick={() => void toggleFullscreen()}
-                title={isFullscreen ? t('exitFullscreenLabel') : t('fullscreenLabel')}
-                aria-label={isFullscreen ? t('exitFullscreenLabel') : t('fullscreenLabel')}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/80 text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d]"
-              >
-                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setLang(lang === 'th' ? 'en' : 'th')}
-              className="flex h-9 items-center justify-center rounded-xl border border-white/30 bg-[#10131e]/80 px-2.5 text-xs font-bold text-white shadow-lg backdrop-blur-md hover:border-[#ffbe3d]"
-            >
-              {lang === 'th' ? 'TH' : 'EN'}
-            </button>
-
-            <AudioPopover muted={muted} onToggleMute={onToggleMute} />
-
-            <button
-              type="button"
-              onClick={onLeaveRoom}
-              aria-label={t('leaveRoom')}
-              className="flex h-9 items-center gap-1.5 rounded-xl border border-white/30 bg-[#10131e]/80 px-3 text-xs font-bold text-white shadow-lg backdrop-blur-md hover:border-red-400 hover:text-red-200"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>{t('leaveRoom')}</span>
-            </button>
           </div>
+
+          {/* Unified Settings Hub (replaces Audio, Language, Rules, Fullscreen, Leave & Mobile Drawer) */}
+          <SettingsButton muted={muted} onClick={() => setSettingsOpen(true)} />
         </div>
       </div>
 
@@ -789,7 +730,7 @@ export function GameTable({
 
       {/* "YOUR TURN!" Flash Banner */}
       {showTurnFlash && (
-        <div className="animate-turn-flash pointer-events-none fixed top-16 left-1/2 z-40 -translate-x-1/2">
+        <div className="animate-turn-flash pointer-events-none fixed top-[calc(4rem+env(safe-area-inset-top))] left-1/2 z-40 -translate-x-1/2">
           <div className="rounded-full border-2 border-white bg-gradient-to-r from-[#ffbe3d] via-[#f97316] to-[#ffbe3d] px-6 py-1.5 font-display text-base font-black tracking-wider text-[#0b0d12] shadow-[0_0_30px_rgba(255,190,61,0.8)] sm:text-xl">
             ⚡ {t('yourTurn')}
           </div>
@@ -798,7 +739,7 @@ export function GameTable({
 
       {/* Soundboard Active Banner */}
       {soundboard && (
-        <div className="animate-burst-pop pointer-events-none fixed top-28 left-1/2 z-40 -translate-x-1/2">
+        <div className="animate-burst-pop pointer-events-none fixed top-[calc(6.5rem+env(safe-area-inset-top))] left-1/2 z-40 -translate-x-1/2">
           <div className="flex items-center gap-2 rounded-full border-2 border-white bg-[#10131e]/95 px-4 py-1.5 font-display text-xs font-black text-[#28d4f0] shadow-xl sm:text-sm">
             <Volume2 className="h-4 w-4 text-[#ffbe3d]" />
             <span>
@@ -845,7 +786,7 @@ export function GameTable({
       )}
 
       {/* Mobile Single-Row Scrollable Opponent Strip (< lg) */}
-      <div className="no-scrollbar relative z-20 flex flex-nowrap items-center justify-start gap-2 overflow-x-auto px-3 pt-9 pb-1.5 sm:justify-center lg:hidden">
+      <div className="landscape-compact-opponents safe-x no-scrollbar relative z-20 flex flex-nowrap items-center justify-start gap-2 overflow-x-auto px-3 pt-4 pb-1.5 sm:justify-center sm:pt-3 lg:hidden">
         {opponents.map((opp) => (
           <OpponentSeat
             key={opp.id}
@@ -1167,267 +1108,40 @@ export function GameTable({
         </div>
       )}
 
-      {/* Mobile Table Menu Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div
-            className="max-h-[84dvh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-white/25 bg-[#10131e]/98 p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between border-b border-white/15 pb-2.5">
-              <span className="font-display text-base font-black text-white">
-                {t('mobileMenuTitle')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              {/* Invite, Share & QR Row */}
-              <div className={`grid gap-2 ${canNativeShare() ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyInvite()}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-white/20 bg-white/5 text-xs font-bold text-white"
-                >
-                  {copiedInvite ? <Check className="h-4 w-4 text-emerald-400" /> : <Link2 className="h-4 w-4" />}
-                  <span>{copiedInvite ? t('copied') : t('copyLink')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setQrOpen(true);
-                  }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-[#28d4f0]/40 bg-[#28d4f0]/15 text-xs font-bold text-[#28d4f0]"
-                >
-                  <QrCode className="h-4 w-4" />
-                  <span>{t('qrBtn')}</span>
-                </button>
-                {canNativeShare() && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const inviteUrl = `${window.location.origin}/room/${room.code}${
-                        room.inviteToken ? `?k=${encodeURIComponent(room.inviteToken)}` : ''
-                      }`;
-                      void shareRoomInvite({
-                        roomName: room.name,
-                        roomCode: room.code,
-                        inviteUrl,
-                        lang,
-                      });
-                    }}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/15 text-xs font-bold text-[#ffbe3d]"
-                  >
-                    <Share2 className="h-4 w-4" />
-                    <span>{t('shareBtn')}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Host Actions */}
-              {me?.isHost && game.phase !== 'finished' && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      runAction(onTogglePause());
-                    }}
-                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-bold ${
-                      game.paused
-                        ? 'border-[#ffbe3d] bg-[#ffbe3d] text-[#0b0d12]'
-                        : 'border-white/20 bg-white/5 text-white'
-                    }`}
-                  >
-                    {game.paused ? <Play className="h-4 w-4 fill-current" /> : <Pause className="h-4 w-4" />}
-                    <span>{game.paused ? t('resumeGameBtn') : t('pauseGameBtn')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      setHostMenuOpen(true);
-                    }}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-[#ffbe3d]/50 bg-[#ffbe3d]/15 text-xs font-bold text-[#ffbe3d]"
-                  >
-                    <Crown className="h-4 w-4" />
-                    <span>{t('hostMenuTitle')}</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Gameplay & Rules Row */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setRulesOpen(true);
-                  }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-white/20 bg-white/5 text-xs font-bold text-white"
-                >
-                  <HelpCircle className="h-4 w-4 text-[#28d4f0]" />
-                  <span>{t('rulesSheetTitle')}</span>
-                </button>
-                {room.rules.allowAutoPlay && !room.isSpectator && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      runAction(onToggleAutoPlay(!me?.botControlled));
-                    }}
-                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-bold ${
-                      me?.botControlled
-                        ? 'border-[#ffbe3d] bg-[#ffbe3d] text-[#0b0d12]'
-                        : 'border-white/20 bg-white/5 text-white'
-                    }`}
-                  >
-                    <Bot className="h-4 w-4" />
-                    <span>{t('autoPlayBtn')}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Mobile Ergonomics Toggles */}
-              <div className="space-y-1.5 rounded-2xl border border-white/15 bg-black/40 p-3">
-                <button
-                  type="button"
-                  onClick={() => setTapToConfirm(!tapToConfirm)}
-                  className="flex w-full items-center justify-between py-1 text-xs font-bold text-white"
-                >
-                  <span className="flex items-center gap-2">
-                    <Hand className="h-4 w-4 text-[#ffbe3d]" />
-                    <span>{t('tapConfirmLabel')}</span>
-                  </span>
-                  <span className={`rounded-md px-2 py-0.5 text-[11px] font-black ${tapToConfirm ? 'bg-[#ffbe3d] text-[#0b0d12]' : 'bg-white/10 text-slate-300'}`}>
-                    {tapToConfirm ? t('ruleOn') : t('ruleOff')}
-                  </span>
-                </button>
-
-                {canFullscreen && (
-                  <button
-                    type="button"
-                    onClick={() => void toggleFullscreen()}
-                    className="flex w-full items-center justify-between border-t border-white/10 pt-2 text-xs font-bold text-white"
-                  >
-                    <span className="flex items-center gap-2">
-                      {isFullscreen ? <Minimize2 className="h-4 w-4 text-[#28d4f0]" /> : <Maximize2 className="h-4 w-4 text-[#28d4f0]" />}
-                      <span>{isFullscreen ? t('exitFullscreenLabel') : t('fullscreenLabel')}</span>
-                    </span>
-                    <span className={`rounded-md px-2 py-0.5 text-[11px] font-black ${isFullscreen ? 'bg-[#28d4f0] text-[#0b0d12]' : 'bg-white/10 text-slate-300'}`}>
-                      {isFullscreen ? t('ruleOn') : t('ruleOff')}
-                    </span>
-                  </button>
-                )}
-
-                {wakeLockSupported && (
-                  <button
-                    type="button"
-                    onClick={() => setWakeLockEnabled(!wakeLockEnabled)}
-                    className="flex w-full items-center justify-between border-t border-white/10 pt-2 text-xs font-bold text-white"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Smartphone className="h-4 w-4 text-emerald-400" />
-                      <span>{t('wakeLockLabel')}</span>
-                    </span>
-                    <span className={`rounded-md px-2 py-0.5 text-[11px] font-black ${wakeLockEnabled ? 'bg-emerald-400 text-[#0b0d12]' : 'bg-white/10 text-slate-300'}`}>
-                      {wakeLockEnabled ? t('ruleOn') : t('ruleOff')}
-                    </span>
-                  </button>
-                )}
-
-                {typeof Notification !== 'undefined' && (
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleTurnNotifications()}
-                    className="flex w-full items-center justify-between border-t border-white/10 pt-2 text-xs font-bold text-white"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Bell className="h-4 w-4 text-[#28d4f0]" />
-                      <span>{t('turnNotifLabel')}</span>
-                    </span>
-                    <span className={`rounded-md px-2 py-0.5 text-[11px] font-black ${turnNotifications ? 'bg-[#28d4f0] text-[#0b0d12]' : 'bg-white/10 text-slate-300'}`}>
-                      {turnNotifications ? t('ruleOn') : t('ruleOff')}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {/* Sound, Language & Theme Row */}
-              <div className="space-y-2 rounded-2xl border border-white/15 bg-black/40 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={onToggleMute}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold ${
-                      muted ? 'bg-red-500/20 text-red-200' : 'bg-emerald-500/20 text-emerald-200'
-                    }`}
-                  >
-                    {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                    <span>{muted ? t('soundOff') : t('soundOn')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setColorblindMode(!colorblindMode)}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold ${
-                      colorblindMode ? 'bg-emerald-400 text-[#0b0d12]' : 'bg-white/10 text-slate-200'
-                    }`}
-                  >
-                    <Eye className="h-4 w-4" />
-                    <span>{t('colorblindLabel')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLang(lang === 'th' ? 'en' : 'th')}
-                    className="rounded-xl bg-white/10 px-3 py-2 text-xs font-black text-white"
-                  >
-                    {lang === 'th' ? 'TH' : 'EN'}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['neon', 'emerald', 'midnight'] as ArenaTheme[]).map((th) => (
-                    <button
-                      key={th}
-                      type="button"
-                      onClick={() => setArenaTheme(th)}
-                      className={`rounded-xl py-1.5 text-[11px] font-bold ${
-                        arenaTheme === th
-                          ? 'border border-[#ffbe3d] bg-[#ffbe3d]/20 text-white'
-                          : 'bg-white/10 text-slate-300'
-                      }`}
-                    >
-                      {t(th === 'neon' ? 'themeNeon' : th === 'emerald' ? 'themeEmerald' : 'themeMidnight')}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  void onLeaveRoom();
-                }}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-red-400/50 bg-red-600/20 text-sm font-bold text-red-200"
-              >
-                <LogOut className="h-4 w-4" />
-                <span>{t('leaveRoom')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Unified Settings Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        muted={muted}
+        onToggleMute={onToggleMute}
+        onClose={() => setSettingsOpen(false)}
+        inGame={{
+          roomCode: room.code,
+          roomName: room.name,
+          inviteUrl: `${window.location.origin}/room/${room.code}${
+            room.inviteToken ? `?k=${encodeURIComponent(room.inviteToken)}` : ''
+          }`,
+          copiedInvite,
+          isHost: Boolean(me?.isHost),
+          isSpectator: room.isSpectator,
+          gamePaused: game.paused,
+          gameFinished: game.phase === 'finished',
+          allowAutoPlay: room.rules.allowAutoPlay,
+          autoPlayEnabled: Boolean(me?.botControlled),
+          canFullscreen,
+          isFullscreen,
+          wakeLockSupported,
+          wakeLockEnabled,
+          onCopyInvite: () => void handleCopyInvite(),
+          onOpenQr: () => setQrOpen(true),
+          onTogglePause: () => runAction(onTogglePause()),
+          onOpenHostMenu: () => setHostMenuOpen(true),
+          onOpenRules: () => setRulesOpen(true),
+          onToggleAutoPlay: () => runAction(onToggleAutoPlay(!me?.botControlled)),
+          onToggleFullscreen: () => void toggleFullscreen(),
+          onToggleWakeLock: () => setWakeLockEnabled(!wakeLockEnabled),
+          onLeaveRoom: () => void onLeaveRoom(),
+        }}
+      />
 
       {/* Modals */}
       <QrModal

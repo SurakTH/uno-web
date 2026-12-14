@@ -271,7 +271,7 @@ export function HomeView({
   return (
     <>
       <ArenaBackdrop activeColor="red" />
-      <main className="mx-auto max-w-5xl px-3 py-4 sm:px-4 sm:py-8">
+      <main className="safe-x mx-auto max-w-5xl px-3 pt-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-8 sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
         {/* Clean Pill Navigation Bar */}
         <nav
           aria-label="Home Navigation"

@@ -231,11 +231,12 @@ function UnoAppInner() {
   };
 
   const inActiveGame = Boolean(room && room.status !== 'lobby');
+  const hasTopBanner = Boolean(updateAvailable || (showAnnouncement && activeAnnouncement));
 
   return (
     <div className={inActiveGame ? 'flex h-dvh flex-col overflow-hidden' : 'min-h-dvh'}>
       {updateAvailable && (
-        <div className="sticky top-0 z-50 flex items-center justify-between gap-2 bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 py-2 text-xs font-black text-[#0b0d12] shadow-lg">
+        <div className="safe-x sticky top-0 z-50 flex items-center justify-between gap-2 bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 text-xs font-black text-[#0b0d12] shadow-lg">
           <span>{t('newVersionBanner')}</span>
           <button
             type="button"
@@ -249,7 +250,11 @@ function UnoAppInner() {
       )}
 
       {showAnnouncement && activeAnnouncement && (
-        <div className="relative z-40 flex items-center justify-between gap-2 border-b border-[#28d4f0]/40 bg-[#0c1a2c]/95 px-4 py-2 text-xs font-bold text-[#93e9fb]">
+        <div
+          className={`safe-x relative z-40 flex items-center justify-between gap-2 border-b border-[#28d4f0]/40 bg-[#0c1a2c]/95 px-4 pb-2 text-xs font-bold text-[#93e9fb] ${
+            updateAvailable ? 'pt-2' : 'pt-[max(0.5rem,env(safe-area-inset-top))]'
+          }`}
+        >
           <div className="flex min-w-0 items-center gap-2">
             <Megaphone className="h-3.5 w-3.5 shrink-0 text-[#28d4f0]" />
             <span className="truncate">{activeAnnouncement}</span>
@@ -269,6 +274,7 @@ function UnoAppInner() {
         <HeaderBar
           user={user}
           muted={muted}
+          withSafeTop={!hasTopBanner}
           onToggleMute={handleToggleMute}
           onGoHome={() => {
             if (!room) setHomeTab('play');
@@ -400,6 +406,7 @@ function UnoAppInner() {
         >
           <GameTable
             room={room}
+            hasTopBanner={hasTopBanner}
             emotes={emotes}
             taunts={taunts}
             soundboard={soundboard}

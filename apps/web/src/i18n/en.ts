@@ -683,4 +683,12 @@ export const en: TranslationDict = {
   registrationDisabledSub: 'Existing members can still sign in as usual.',
   MAX_ROOMS_REACHED: 'Server has reached maximum active rooms. Please try again later.',
   SPECTATORS_FULL: 'Spectator limit reached for this room.',
+  settingsTitle: 'Settings',
+  settingsTabGame: 'Room & Game',
+  settingsTabAudio: 'Audio',
+  settingsTabDisplay: 'Display',
+  settingsLanguageLabel: 'Language',
+  settingsInviteSection: 'Invite Friends',
+  settingsControlsSection: 'Controls & Screen',
+  settingsMasterSound: 'Master Sound',
 };

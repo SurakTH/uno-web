@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, Camera, Check, ChevronDown, Eye, History, KeyRound, Lock, LogOut, Palette, ShieldCheck, Sparkles, Trash2, UserCheck } from 'lucide-react';
+import { Award, Camera, Check, ChevronDown, History, KeyRound, Lock, LogOut, ShieldCheck, Sparkles, Trash2, UserCheck } from 'lucide-react';
 import {
   AVATAR_FRAME_UNLOCK_LEVEL,
   CARD_BACK_UNLOCK_LEVEL,
@@ -11,7 +11,6 @@ import type { AuthUser, AvatarFrameId, CardBackSkin, MatchHistoryEntry } from '@
 import { useI18n } from '../i18n/index.tsx';
 import { authApi } from '../lib/api.ts';
 import { compressAvatarFile, isCustomAvatar } from '../lib/avatarImage.ts';
-import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
@@ -27,11 +26,6 @@ const CARD_BACK_SKINS: Array<{ id: CardBackSkin; labelKey: string }> = [
   { id: 'obsidian', labelKey: 'back_obsidian' },
 ];
 const AVATAR_FRAMES: AvatarFrameId[] = ['none', 'emerald', 'gold', 'neon', 'flame', 'cosmic'];
-const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string }> = [
-  { id: 'neon', labelKey: 'themeNeon' },
-  { id: 'emerald', labelKey: 'themeEmerald' },
-  { id: 'midnight', labelKey: 'themeMidnight' },
-];
 
 interface AccountViewProps {
   user: AuthUser | null;
@@ -70,7 +64,6 @@ export function AccountView({
   onLogout,
 }: AccountViewProps) {
   const { t } = useI18n();
-  const { arenaTheme, setArenaTheme, colorblindMode, setColorblindMode } = usePreferences();
 
   const [section, setSection] = useState<'customize' | 'achievements' | 'history' | 'security'>('customize');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -773,50 +766,6 @@ export function AccountView({
                     </button>
                   );
                 })}
-              </div>
-            </div>
-
-            <div className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2">
-              <div>
-                <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                  <Palette className="h-3.5 w-3.5 text-[#ffbe3d]" />
-                  <span>{t('arenaThemeLabel')}</span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {ARENA_THEMES.map((th) => (
-                    <button
-                      key={th.id}
-                      type="button"
-                      onClick={() => setArenaTheme(th.id)}
-                      className={`rounded-xl py-2 text-xs font-bold transition-colors ${
-                        arenaTheme === th.id
-                          ? 'bg-[#28d4f0] text-[#0b0d12]'
-                          : 'bg-white/10 text-slate-200 hover:bg-white/15'
-                      }`}
-                    >
-                      {t(th.labelKey)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <Eye className="h-4 w-4 text-emerald-400" />
-                  <div>
-                    <div className="text-xs font-bold text-white">{t('colorblindLabel')}</div>
-                    <div className="text-[11px] text-slate-400">{t('colorblindDesc')}</div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setColorblindMode(!colorblindMode)}
-                  className={`rounded-lg px-3 py-1 text-xs font-black ${
-                    colorblindMode ? 'bg-emerald-400 text-[#0b0d12]' : 'bg-white/10 text-slate-300'
-                  }`}
-                >
-                  {colorblindMode ? t('ruleOn') : t('ruleOff')}
-                </button>
               </div>
             </div>
 

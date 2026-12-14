@@ -689,6 +689,14 @@ export const th = {
   registrationDisabledSub: 'สมาชิกเดิมยังสามารถเข้าสู่ระบบได้ตามปกติ',
   MAX_ROOMS_REACHED: 'เซิร์ฟเวอร์มีห้องเปิดใช้งานเต็มจำนวนแล้ว กรุณาลองใหม่ภายหลัง',
   SPECTATORS_FULL: 'จำนวนผู้ชมในห้องนี้เต็มแล้ว',
+  settingsTitle: 'ตั้งค่า',
+  settingsTabGame: 'ห้อง & เกม',
+  settingsTabAudio: 'เสียง',
+  settingsTabDisplay: 'ภาพ & ภาษา',
+  settingsLanguageLabel: 'ภาษา',
+  settingsInviteSection: 'ชวนเพื่อนเข้าห้อง',
+  settingsControlsSection: 'การควบคุม & หน้าจอ',
+  settingsMasterSound: 'เสียงทั้งหมด',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

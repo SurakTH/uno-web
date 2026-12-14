@@ -397,7 +397,7 @@ export function LobbyView({
   return (
     <>
       <ArenaBackdrop activeColor="red" />
-      <main className="mx-auto max-w-6xl px-3 py-4 sm:px-4 sm:py-5">
+      <main className="safe-x mx-auto max-w-6xl px-3 pt-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-5 sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
         {/* Nudge Toast for Unready Players */}
         {nudge && nudge.targetPlayerId === room.myPlayerId && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border-2 border-[#ffbe3d] bg-[#ffbe3d]/20 px-4 py-3 text-sm font-black text-[#ffe55c] shadow-xl">

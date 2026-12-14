@@ -264,7 +264,7 @@ export function ArenaCenter({
   return (
     <div
       key={shakeKey > 0 ? `shake_${shakeKey}` : 'steady'}
-      className={`relative flex items-center justify-center py-3 sm:py-6 ${
+      className={`landscape-compact-arena relative flex items-center justify-center py-3 sm:py-6 ${
         shakeKey > 0 ? 'animate-table-shake' : ''
       }`}
     >

@@ -256,7 +256,7 @@ export function PlayerHand({
 
   return (
     <div
-      className={`relative z-20 mx-auto w-full max-w-6xl px-2 pt-1 pb-[max(0.65rem,env(safe-area-inset-bottom))] transition-all duration-300 sm:px-6 sm:pb-4 ${
+      className={`landscape-compact-hand relative z-20 mx-auto w-full max-w-6xl px-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-1 pb-[max(0.65rem,env(safe-area-inset-bottom))] transition-all duration-300 sm:px-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pb-[max(0.85rem,env(safe-area-inset-bottom))] ${
         isMyTurn
           ? 'rounded-t-3xl bg-gradient-to-t from-[#ffbe3d]/25 via-[#ffbe3d]/10 to-transparent shadow-[0_-12px_40px_rgba(255,190,61,0.22)]'
           : ''
@@ -291,7 +291,7 @@ export function PlayerHand({
               </button>
             </div>
           ) : (
-            <div className="rounded-full border border-[#ffbe3d]/80 bg-[#10131e]/90 px-4 py-1 text-center text-xs font-extrabold text-[#ffe55c] shadow-lg sm:text-sm">
+            <div className="landscape-hide-hint rounded-full border border-[#ffbe3d]/80 bg-[#10131e]/90 px-4 py-1 text-center text-xs font-extrabold text-[#ffe55c] shadow-lg sm:text-sm">
               {turnPromptText}
             </div>
           )}
