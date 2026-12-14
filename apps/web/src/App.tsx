@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Megaphone, RefreshCw, X } from 'lucide-react';
 import { I18nProvider, useI18n } from './i18n/index.tsx';
 import { PreferencesProvider } from './lib/preferences.tsx';
@@ -6,13 +6,22 @@ import { configApi } from './lib/api.ts';
 import { useAuth } from './hooks/useAuth.ts';
 import { useRoom } from './hooks/useRoom.ts';
 import { soundEngine } from './lib/sound.ts';
-import { AdminModal } from './components/AdminModal.tsx';
 import { HeaderBar } from './components/HeaderBar.tsx';
-import { AuthModal } from './components/AuthModal.tsx';
 import { HomeView, type HomeTab } from './components/HomeView.tsx';
-import { LobbyView } from './components/LobbyView.tsx';
-import { GameTable } from './components/GameTable.tsx';
 import { TakenOverModal } from './components/ActionOverlays.tsx';
+
+const AdminModal = lazy(() =>
+  import('./components/AdminModal.tsx').then((m) => ({ default: m.AdminModal })),
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal.tsx').then((m) => ({ default: m.AuthModal })),
+);
+const LobbyView = lazy(() =>
+  import('./components/LobbyView.tsx').then((m) => ({ default: m.LobbyView })),
+);
+const GameTable = lazy(() =>
+  import('./components/GameTable.tsx').then((m) => ({ default: m.GameTable })),
+);
 
 function UnoAppInner() {
   const { t } = useI18n();
@@ -27,6 +36,8 @@ function UnoAppInner() {
     login,
     register,
     updateProfile,
+    changePassword,
+    deleteAccount,
     logout,
   } = useAuth();
 
@@ -65,6 +76,7 @@ function UnoAppInner() {
     kickMidGame,
     toggleSpectatorQueue,
     cheerPlayer,
+    predictWinner,
     playCard,
     playCards,
     jumpIn,
@@ -73,6 +85,7 @@ function UnoAppInner() {
     passTurn,
     chooseColor,
     chooseSwap,
+    chooseTarget4,
     respondWild4,
     callUno,
     catchUno,
@@ -314,81 +327,105 @@ function UnoAppInner() {
           onUpdateProfile={updateProfile}
           onLogin={login}
           onRegister={register}
+          onChangePassword={changePassword}
+          onDeleteAccount={deleteAccount}
           onLogout={logout}
         />
       ) : room.status === 'lobby' ? (
-        <LobbyView
-          room={room}
-          onUpdateRules={updateRules}
-          onUpdateVisibility={updateVisibility}
-          onUpdatePassword={updatePassword}
-          onUpdateName={updateRoomName}
-          onShuffleSeats={shuffleSeats}
-          onTransferHost={transferHost}
-          onAddBot={addBot}
-          onUpdateBotDifficulty={updateBotDifficulty}
-          onRemovePlayer={removePlayer}
-          onToggleReady={toggleReady}
-          onStartGame={startGame}
-          onLeaveRoom={handleLeave}
-          onCloseRoom={async () => {
-            explicitlyLeftRef.current = true;
-            await closeRoom();
-            setActiveRoomCode(null);
-          }}
-          onSendChat={sendChat}
-          nudge={nudge}
-          onNudgePlayer={nudgePlayer}
-        />
+        <Suspense
+          fallback={
+            <div className="flex min-h-[70dvh] items-center justify-center text-sm font-bold text-slate-300">
+              ...
+            </div>
+          }
+        >
+          <LobbyView
+            room={room}
+            onUpdateRules={updateRules}
+            onUpdateVisibility={updateVisibility}
+            onUpdatePassword={updatePassword}
+            onUpdateName={updateRoomName}
+            onShuffleSeats={shuffleSeats}
+            onTransferHost={transferHost}
+            onAddBot={addBot}
+            onUpdateBotDifficulty={updateBotDifficulty}
+            onRemovePlayer={removePlayer}
+            onToggleReady={toggleReady}
+            onStartGame={startGame}
+            onLeaveRoom={handleLeave}
+            onCloseRoom={async () => {
+              explicitlyLeftRef.current = true;
+              await closeRoom();
+              setActiveRoomCode(null);
+            }}
+            onSendChat={sendChat}
+            nudge={nudge}
+            onNudgePlayer={nudgePlayer}
+          />
+        </Suspense>
       ) : (
-        <GameTable
-          room={room}
-          emotes={emotes}
-          taunts={taunts}
-          soundboard={soundboard}
-          muted={muted}
-          onToggleMute={handleToggleMute}
-          onTogglePause={togglePause}
-          onEndGame={endGame}
-          onCloseRoom={async () => {
-            explicitlyLeftRef.current = true;
-            await closeRoom();
-            setActiveRoomCode(null);
-          }}
-          onKickMidGame={kickMidGame}
-          onPlayCard={playCard}
-          onPlayCards={playCards}
-          onJumpIn={jumpIn}
-          onToggleAutoPlay={toggleAutoPlay}
-          onDrawCard={drawCard}
-          onPassTurn={passTurn}
-          onChooseColor={chooseColor}
-          onChooseSwap={chooseSwap}
-          onRespondWild4={respondWild4}
-          onCallUno={callUno}
-          onCatchUno={catchUno}
-          onToggleSpectatorQueue={toggleSpectatorQueue}
-          onCheerPlayer={cheerPlayer}
-          onRematch={rematch}
-          onReturnLobby={returnLobby}
-          onLeaveRoom={handleLeave}
-          onSendChat={sendChat}
-          onSendEmote={sendEmote}
-          onSendTaunt={sendTaunt}
-          onSendSoundboard={sendSoundboard}
-        />
+        <Suspense
+          fallback={
+            <div className="flex min-h-[85dvh] items-center justify-center text-sm font-bold text-slate-300">
+              ...
+            </div>
+          }
+        >
+          <GameTable
+            room={room}
+            emotes={emotes}
+            taunts={taunts}
+            soundboard={soundboard}
+            muted={muted}
+            onToggleMute={handleToggleMute}
+            onTogglePause={togglePause}
+            onEndGame={endGame}
+            onCloseRoom={async () => {
+              explicitlyLeftRef.current = true;
+              await closeRoom();
+              setActiveRoomCode(null);
+            }}
+            onKickMidGame={kickMidGame}
+            onPlayCard={playCard}
+            onPlayCards={playCards}
+            onJumpIn={jumpIn}
+            onToggleAutoPlay={toggleAutoPlay}
+            onDrawCard={drawCard}
+            onPassTurn={passTurn}
+            onChooseColor={chooseColor}
+            onChooseSwap={chooseSwap}
+            onChooseTarget4={chooseTarget4}
+            onRespondWild4={respondWild4}
+            onCallUno={callUno}
+            onCatchUno={catchUno}
+            onToggleSpectatorQueue={toggleSpectatorQueue}
+            onCheerPlayer={cheerPlayer}
+            onPredictWinner={predictWinner}
+            onRematch={rematch}
+            onReturnLobby={returnLobby}
+            onLeaveRoom={handleLeave}
+            onSendChat={sendChat}
+            onSendEmote={sendEmote}
+            onSendTaunt={sendTaunt}
+            onSendSoundboard={sendSoundboard}
+          />
+        </Suspense>
       )}
 
-      <AuthModal
-        open={authOpen}
-        user={user}
-        allowAvatarUpload={serverConfig.allowAvatarUpload}
-        onClose={() => setAuthOpen(false)}
-        onUpdateProfile={updateProfile}
-        onLogin={login}
-        onRegister={register}
-        onLogout={logout}
-      />
+      {authOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            open={authOpen}
+            user={user}
+            allowAvatarUpload={serverConfig.allowAvatarUpload}
+            onClose={() => setAuthOpen(false)}
+            onUpdateProfile={updateProfile}
+            onLogin={login}
+            onRegister={register}
+            onLogout={logout}
+          />
+        </Suspense>
+      )}
 
       <TakenOverModal
         open={takenOver}
@@ -398,11 +435,15 @@ function UnoAppInner() {
         }}
       />
 
-      <AdminModal
-        open={adminOpen}
-        onClose={() => setAdminOpen(false)}
-        onPolicyChanged={() => void refreshMe()}
-      />
+      {adminOpen && (
+        <Suspense fallback={null}>
+          <AdminModal
+            open={adminOpen}
+            onClose={() => setAdminOpen(false)}
+            onPolicyChanged={() => void refreshMe()}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

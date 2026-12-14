@@ -2,19 +2,23 @@ import { CARD_COLORS, createUnoDeck, drawCardsFromPiles, NUMBER_VALUES, shuffle 
 import type {
   Card,
   CardColor,
+  CardFace,
   DisruptionEvent,
   DisruptionType,
   GameLogEntry,
   GameState,
+  HandHistoryPoint,
   HouseRules,
   MatchAward,
   MatchHighlights,
+  MatchTimelineEvent,
   PlayerRoundStats,
   PlayerSeat,
   RoomState,
   SanitizedGameState,
   SanitizedPlayerSeat,
   SanitizedRoomState,
+  SeriesTargetWins,
 } from './types.js';
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {
@@ -30,9 +34,13 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   turnTimerSeconds: 30,
   gameMode: 'ffa',
   targetScore: 0,
+  seriesTargetWins: 0,
   chaosMode: false,
   noMercyMode: false,
   flipMode: false,
+  flipShowOppositeSide: true,
+  wildTarget4: false,
+  botBanter: true,
   startingHandSize: 7,
 };
 
@@ -63,6 +71,22 @@ export function clampRules(
   } else {
     merged.targetScore = Math.max(50, Math.min(2000, Math.round(rawTarget)));
   }
+
+  // seriesTargetWins: 0 | 2 | 3 (mutually exclusive with targetScore > 0)
+  const rawSeries = Number(merged.seriesTargetWins ?? 0);
+  let seriesTargetWins: SeriesTargetWins = rawSeries === 2 ? 2 : rawSeries === 3 ? 3 : 0;
+  if (patch.seriesTargetWins === 2 || patch.seriesTargetWins === 3) {
+    merged.targetScore = 0;
+  } else if (patch.targetScore !== undefined && merged.targetScore > 0) {
+    seriesTargetWins = 0;
+  } else if (merged.targetScore > 0) {
+    seriesTargetWins = 0;
+  }
+  merged.seriesTargetWins = seriesTargetWins;
+
+  merged.wildTarget4 = Boolean(merged.wildTarget4);
+  merged.botBanter = merged.botBanter !== false;
+  merged.flipShowOppositeSide = merged.flipShowOppositeSide !== false;
 
   // botDelaySeconds (0.5..10.0) & botSpeed sync
   if (patch.botDelaySeconds !== undefined) {
@@ -97,7 +121,8 @@ export function calculateCardPoints(card: Card): number {
     card.value === 'wild4' ||
     card.value === 'wild5' ||
     card.value === 'wild6' ||
-    card.value === 'wild10'
+    card.value === 'wild10' ||
+    card.value === 'wild_target4'
   ) {
     return 50;
   }
@@ -185,6 +210,79 @@ function isActionOrWild(card: Card): boolean {
   );
 }
 
+function classifyTimelineEvent(log: GameLogEntry | undefined, turn: number): MatchTimelineEvent | null {
+  if (!log) return null;
+  const k = log.key;
+  let kind: MatchTimelineEvent['kind'] | null = null;
+  if (k === 'played_wild_target4') kind = 'target4';
+  else if (k === 'caught_uno') kind = 'uno_catch';
+  else if (k === 'played_seven_swap' || k === 'played_zero_rotate') kind = 'swap';
+  else if (k === 'played_flip_dark' || k === 'played_flip_light') kind = 'flip';
+  else if (k.startsWith('disruption_')) kind = 'chaos';
+  else if (k === 'player_eliminated') kind = 'ko';
+  else if (k === 'player_won' || k === 'player_won_mercy') kind = 'win';
+  else if (
+    (k === 'drew_penalty' || k === 'challenge_lost' || k === 'played_draw2_hit' || k === 'played_draw5_hit') &&
+    Number(log.params?.count ?? 0) >= 4
+  ) {
+    kind = 'draw_hit';
+  }
+  if (!kind) return null;
+  return {
+    id: `tl_${log.id}`,
+    turn,
+    kind,
+    key: k,
+    params: log.params,
+  };
+}
+
+function finalizeTurnTracking(result: EngineResult): EngineResult {
+  const { players, game, log } = result;
+  const counts: Record<string, number> = {};
+  let hasLowHand = false;
+  for (const p of players) {
+    counts[p.id] = p.hand.length;
+    if (!p.eliminated && p.hand.length <= 2) {
+      hasLowHand = true;
+    }
+  }
+
+  let handHistory: HandHistoryPoint[] = game.handHistory ? [...game.handHistory] : [];
+  const lastPoint = handHistory[handHistory.length - 1];
+  if (!lastPoint || lastPoint.turn !== game.turnSeq || game.phase === 'finished') {
+    if (lastPoint && lastPoint.turn === game.turnSeq) {
+      handHistory[handHistory.length - 1] = { turn: game.turnSeq, counts };
+    } else {
+      handHistory.push({ turn: game.turnSeq, counts });
+    }
+    if (handHistory.length > 120) {
+      // Keep start, evenly spaced middle points, and latest point
+      const step = Math.ceil(handHistory.length / 100);
+      handHistory = handHistory.filter((_, idx) => idx === 0 || idx === handHistory.length - 1 || idx % step === 0);
+    }
+  }
+
+  const timelineEvents: MatchTimelineEvent[] = game.timelineEvents ? [...game.timelineEvents] : [];
+  const evt = classifyTimelineEvent(log, game.turnSeq);
+  if (evt && timelineEvents[timelineEvents.length - 1]?.id !== evt.id) {
+    timelineEvents.push(evt);
+    if (timelineEvents.length > 25) {
+      timelineEvents.shift();
+    }
+  }
+
+  return {
+    ...result,
+    game: {
+      ...game,
+      predictionsLocked: Boolean(game.predictionsLocked || hasLowHand || game.phase === 'finished'),
+      handHistory,
+      timelineEvents,
+    },
+  };
+}
+
 function recordBiggestDrawHit(
   prev: { victimName: string; count: number } | null | undefined,
   victimName: string,
@@ -203,7 +301,7 @@ function applyMercyEliminations(
   rng: () => number,
 ): EngineResult {
   if (!rules.noMercyMode || result.game.phase === 'finished') {
-    return result;
+    return finalizeTurnTracking(result);
   }
   const players = result.players;
   let game = result.game;
@@ -254,7 +352,7 @@ function applyMercyEliminations(
   if (shouldFinish && winner) {
     const scoring = computeWinScoring(players, winner, rules);
     const winLog = makeLog('player_won_mercy', { player: winner.displayName });
-    return {
+    return finalizeTurnTracking({
       players,
       game: {
         ...game,
@@ -273,10 +371,10 @@ function applyMercyEliminations(
       },
       sfx: 'victory',
       log: winLog,
-    };
+    });
   }
 
-  return {
+  return finalizeTurnTracking({
     players,
     game: {
       ...game,
@@ -287,7 +385,7 @@ function applyMercyEliminations(
     },
     sfx,
     log,
-  };
+  });
 }
 
 function cloneRoundStats(
@@ -595,7 +693,10 @@ export function startNewGame(
     throw new Error('TEAM_2V2_REQUIRES_4');
   }
 
-  let deck = shuffle(createUnoDeck(rules.noMercyMode, Boolean(rules.flipMode), rng), rng);
+  let deck = shuffle(
+    createUnoDeck(rules.noMercyMode, Boolean(rules.flipMode), rng, Boolean(rules.wildTarget4)),
+    rng,
+  );
   const players = clonePlayers(playersInput);
   const rawHand = Number(rules.startingHandSize || 7);
   const handCount = Number.isFinite(rawHand) ? Math.max(2, Math.min(12, Math.round(rawHand))) : 7;
@@ -633,6 +734,7 @@ export function startNewGame(
     lastDrawnCardId: null,
     pendingWildCardId: null,
     pendingWildWasBluff: false,
+    pendingTarget4CardId: null,
     wild4PlayerId: null,
     wild4Bluff: false,
     wild4CanChallenge: false,
@@ -653,6 +755,14 @@ export function startNewGame(
     startedAtMs: Date.now(),
     actionCardsPlayed: 0,
     biggestDrawHit: null,
+    handHistory: [
+      {
+        turn: 0,
+        counts: Object.fromEntries(players.map((p) => [p.id, p.hand.length])),
+      },
+    ],
+    timelineEvents: [],
+    predictionsLocked: false,
     lastActionSummary: log,
   };
 
@@ -825,7 +935,7 @@ export function playCard(
     log = makeLog('player_won', { player: player.displayName });
     const scoring = computeWinScoring(players, player, rules);
 
-    return {
+    return finalizeTurnTracking({
       players,
       game: {
         ...gameInput,
@@ -841,6 +951,7 @@ export function playCard(
         lastDrawnCardId: null,
         pendingWildCardId: null,
         pendingWildWasBluff: false,
+        pendingTarget4CardId: null,
         wild4CanChallenge: false,
         unoVulnerablePlayerId: null,
         winnerId,
@@ -857,7 +968,7 @@ export function playCard(
       },
       sfx,
       log,
-    };
+    });
   }
 
   // UNO vulnerability check when dropping to 1 card
@@ -918,7 +1029,7 @@ export function playCard(
       log = makeLog('player_won', { player: player.displayName });
       const scoring = computeWinScoring(players, player, rules);
       syncMaxHandSizes(players, roundStats);
-      return {
+      return finalizeTurnTracking({
         players,
         game: {
           ...gameInput,
@@ -950,7 +1061,7 @@ export function playCard(
         },
         sfx,
         log,
-      };
+      });
     }
     unoVulnerablePlayerId = player.hand.length === 1 && !player.calledUno ? player.id : null;
     if (player.hand.length !== 1) player.calledUno = false;
@@ -1061,6 +1172,12 @@ export function playCard(
       nextIdx = playerIdx;
       log = makeLog('choosing_color', { player: player.displayName });
     }
+  } else if (card.value === 'wild_target4') {
+    sfx = 'wild';
+    phase = 'awaiting_target4';
+    pendingWildCardId = card.id;
+    nextIdx = playerIdx;
+    log = makeLog('choosing_target4', { player: player.displayName });
   } else if (card.value === 'wild5' || card.value === 'wild6' || card.value === 'wild10') {
     const addAmt = card.value === 'wild5' ? 5 : card.value === 'wild6' ? 6 : 10;
     sfx = 'penalty';
@@ -1224,7 +1341,7 @@ export function chooseWildColor(
           })
         : makeLog('played_wild', { player: current.displayName, color });
 
-  return {
+  return finalizeTurnTracking({
     players,
     game: {
       ...gameInput,
@@ -1239,7 +1356,94 @@ export function chooseWildColor(
     },
     sfx: 'action',
     log,
-  };
+  });
+}
+
+export function chooseTarget4(
+  playersInput: readonly PlayerSeat[],
+  gameInput: GameState,
+  rules: HouseRules,
+  playerId: string,
+  color: CardColor,
+  targetPlayerId: string,
+  rng: () => number = Math.random,
+): EngineResult {
+  if (gameInput.phase !== 'awaiting_target4') {
+    throw new Error('Not awaiting Target +4 choice');
+  }
+  const currentIdx = gameInput.currentPlayerIndex;
+  const current = playersInput[currentIdx];
+  if (!current || current.id !== playerId) {
+    throw new Error('Not your turn to choose Target +4');
+  }
+  if (!CARD_COLORS.includes(color)) {
+    throw new Error('Invalid color');
+  }
+  if (targetPlayerId === playerId) {
+    throw new Error('INVALID_TARGET');
+  }
+  const targetIdx = playersInput.findIndex((p) => p.id === targetPlayerId && !p.eliminated);
+  if (targetIdx === -1) {
+    throw new Error('INVALID_TARGET');
+  }
+
+  const players = clonePlayers(playersInput);
+  const drawMult = gameInput.activeDisruption?.type === 'double_draw' ? 2 : 1;
+  const drawRes = drawCardsFromPiles(gameInput.drawPile, gameInput.discardPile, 4 * drawMult, rng);
+  const reshuffleSeq = (gameInput.reshuffleSeq ?? 0) + (drawRes.reshuffled ? 1 : 0);
+
+  const target = players[targetIdx];
+  target.hand.push(...drawRes.drawn);
+  target.calledUno = false;
+
+  const roundStats = cloneRoundStats(players, gameInput.roundStats);
+  roundStats[current.id].penaltiesDealt += drawRes.drawn.length;
+  syncMaxHandSizes(players, roundStats);
+  const biggestDrawHit = recordBiggestDrawHit(
+    gameInput.biggestDrawHit,
+    target.displayName,
+    drawRes.drawn.length,
+  );
+
+  const nextIdx = nextActivePlayerIndex(players, currentIdx, gameInput.direction, 1);
+  const log = makeLog('played_wild_target4', {
+    player: players[currentIdx].displayName,
+    target: target.displayName,
+    color,
+    count: drawRes.drawn.length,
+  });
+
+  return applyMercyEliminations(
+    applyChaosTick(
+      {
+        players,
+        game: {
+          ...gameInput,
+          phase: 'playing',
+          drawPile: drawRes.drawPile,
+          discardPile: drawRes.discardPile,
+          activeColor: color,
+          currentPlayerIndex: nextIdx,
+          pendingWildCardId: null,
+          pendingTarget4CardId: null,
+          reshuffleSeq,
+          roundStats,
+          biggestDrawHit,
+          unoVulnerablePlayerId:
+            gameInput.unoVulnerablePlayerId === target.id ? null : gameInput.unoVulnerablePlayerId,
+          turnSeq: gameInput.turnSeq + 1,
+          turnDeadlineMs: computeDeadline(rules),
+          lastActionSummary: log,
+        },
+        sfx: 'penalty',
+        log,
+      },
+      rules,
+      rng,
+    ),
+    rules,
+    rng,
+  );
 }
 
 export function chooseSwapTarget(
@@ -1281,7 +1485,7 @@ export function chooseSwapTarget(
   const roundStats = cloneRoundStats(players, gameInput.roundStats);
   syncMaxHandSizes(players, roundStats);
 
-  return {
+  return finalizeTurnTracking({
     players,
     game: {
       ...gameInput,
@@ -1295,7 +1499,7 @@ export function chooseSwapTarget(
     },
     sfx: 'action',
     log,
-  };
+  });
 }
 
 export function respondToWild4(
@@ -1513,7 +1717,7 @@ export function drawCard(
     // Deck completely exhausted — pass turn gracefully
     const nextIdx = nextActivePlayerIndex(players, playerIdx, gameInput.direction, 1);
     const log = makeLog('deck_empty_pass', { player: player.displayName });
-    return {
+    return finalizeTurnTracking({
       players,
       game: {
         ...gameInput,
@@ -1531,7 +1735,7 @@ export function drawCard(
       },
       sfx: 'draw',
       log,
-    };
+    });
   }
 
   const drawnCard = res.drawn[res.drawn.length - 1];
@@ -1743,7 +1947,7 @@ export function playCards(
   if (player.hand.length === 0) {
     const log = makeLog('player_won', { player: player.displayName });
     const scoring = computeWinScoring(players, player, rules);
-    return {
+    return finalizeTurnTracking({
       players,
       game: {
         ...gameInput,
@@ -1769,7 +1973,7 @@ export function playCards(
       },
       sfx: 'victory',
       log,
-    };
+    });
   }
 
   let unoVulnerablePlayerId: string | null = null;
@@ -2043,9 +2247,17 @@ export function catchUno(
   );
 }
 
+function stripCardAlt(card: Card): Card {
+  return { id: card.id, color: card.color, value: card.value };
+}
+
 export function sanitizeRoomForViewer(room: RoomState, viewerId: string): SanitizedRoomState {
   const viewerSeat = room.players.find((p) => p.id === viewerId);
+  const viewerSpec = room.spectators.find((s) => s.id === viewerId);
   const isSpectator = !viewerSeat;
+  const showFlipOpposite = Boolean(
+    room.game && room.rules.flipMode && room.rules.flipShowOppositeSide !== false,
+  );
 
   const players: SanitizedPlayerSeat[] = room.players.map((p) => ({
     id: p.id,
@@ -2064,8 +2276,13 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     ready: Boolean(p.isHost || p.isBot || p.ready),
     eliminated: Boolean(p.eliminated),
     wins: p.wins ?? 0,
+    seriesWins: room.seriesWins?.[p.id] ?? 0,
     team: p.team,
     score: p.score ?? 0,
+    oppositeCards:
+      showFlipOpposite && (isSpectator || p.id !== viewerId)
+        ? p.hand.map((c) => c.alt).filter((a): a is CardFace => Boolean(a))
+        : undefined,
   }));
 
   let sanitizedGame: SanitizedGameState | null = null;
@@ -2074,15 +2291,16 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
 
   if (room.game) {
     const g = room.game;
-    const topCard = g.discardPile[g.discardPile.length - 1];
-    const previousCard =
-      g.discardPile.length >= 2 ? g.discardPile[g.discardPile.length - 2] : null;
+    const rawTop = g.discardPile[g.discardPile.length - 1];
+    const rawPrev = g.discardPile.length >= 2 ? g.discardPile[g.discardPile.length - 2] : null;
+    const drawTop = g.drawPile.length > 0 ? g.drawPile[g.drawPile.length - 1] : null;
 
     sanitizedGame = {
       phase: g.phase,
       drawPileCount: g.drawPile.length,
-      topCard,
-      previousCard,
+      drawPileTopOpposite: showFlipOpposite ? (drawTop?.alt ?? null) : null,
+      topCard: stripCardAlt(rawTop),
+      previousCard: rawPrev ? stripCardAlt(rawPrev) : null,
       activeColor: g.activeColor,
       direction: g.direction,
       currentPlayerIndex: g.currentPlayerIndex,
@@ -2105,10 +2323,13 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       turnDeadlineMs: g.turnDeadlineMs,
       paused: Boolean(g.paused),
       pausedRemainingMs: g.pausedRemainingMs ?? null,
-      recentDiscards: g.discardPile.slice(-8),
+      recentDiscards: g.discardPile.slice(-8).map(stripCardAlt),
       reshuffleSeq: g.reshuffleSeq ?? 0,
       matchAwards: g.phase === 'finished' ? computeMatchAwards(room.players, g) : [],
       matchHighlights: g.phase === 'finished' ? computeMatchHighlights(room.players, g) : null,
+      handHistory: g.phase === 'finished' ? (g.handHistory ?? []) : undefined,
+      timelineEvents: g.phase === 'finished' ? (g.timelineEvents ?? []) : undefined,
+      predictionsLocked: Boolean(g.predictionsLocked),
       lastActionSummary: g.lastActionSummary,
     };
 
@@ -2124,7 +2345,7 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     const partner = room.players.find((p) => p.id !== viewerId && p.team === viewerSeat.team);
     if (partner) {
       partnerId = partner.id;
-      partnerHand = partner.hand;
+      partnerHand = partner.hand.map(stripCardAlt);
     }
   }
 
@@ -2134,6 +2355,14 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
       cheerCounts[s.cheeredPlayerId] = (cheerCounts[s.cheeredPlayerId] ?? 0) + 1;
     }
   }
+
+  const myPredictedWinnerId = viewerSpec?.predictedWinnerId ?? null;
+  const predictionWinners = room.roundPredictionWinners ?? [];
+  const myWinnerRec = predictionWinners.find((w) => w.userId === viewerId);
+  const myPredictionResult =
+    room.game?.phase === 'finished' && myPredictedWinnerId
+      ? { correct: Boolean(myWinnerRec), xpAwarded: myWinnerRec?.xpAwarded ?? 0 }
+      : null;
 
   return {
     code: room.code,
@@ -2149,12 +2378,16 @@ export function sanitizeRoomForViewer(room: RoomState, viewerId: string): Saniti
     game: sanitizedGame,
     roundNumber: room.roundNumber ?? 1,
     teamScores: room.teamScores ?? { A: 0, B: 0 },
+    teamSeriesWins: room.teamSeriesWins ?? { A: 0, B: 0 },
     matchWinnerId: room.matchWinnerId ?? null,
     matchWinnerTeam: room.matchWinnerTeam ?? null,
     newlyUnlockedAchievements: room.roundUnlockedByUser?.[viewerId] ?? [],
     myRoundXp: room.roundXpByUser?.[viewerId] ?? null,
+    myPredictedWinnerId,
+    myPredictionResult,
+    predictionWinners,
     myPlayerId: viewerId,
-    myHand: viewerSeat ? viewerSeat.hand : [],
+    myHand: viewerSeat ? viewerSeat.hand.map(stripCardAlt) : [],
     partnerId,
     partnerHand,
     playableCardIds,

@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Lock, Trash2, X } from 'lucide-react';
+import { Camera, Lock, Trash2, UserCheck, X } from 'lucide-react';
+import {
+  AVATAR_FRAME_UNLOCK_LEVEL,
+  CARD_BACK_UNLOCK_LEVEL,
+  computeLevelInfo,
+  isCardBackUnlocked,
+  isFrameUnlocked,
+} from '@uno/shared';
 import type { AuthUser, AvatarFrameId, CardBackSkin } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { compressAvatarFile, isCustomAvatar } from '../lib/avatarImage.ts';
@@ -8,12 +15,15 @@ import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
 
 const AVATARS = ['🦊', '🐼', '🐯', '🦁', '🐸', '🐙', '🦄', '👾'];
+const AVATAR_FRAMES: AvatarFrameId[] = ['none', 'emerald', 'gold', 'neon', 'flame', 'cosmic'];
 const CARD_BACK_SKINS: Array<{ id: CardBackSkin; labelKey: string }> = [
   { id: 'classic', labelKey: 'skinClassic' },
   { id: 'gold', labelKey: 'skinGold' },
   { id: 'cyber', labelKey: 'skinCyber' },
   { id: 'sakura', labelKey: 'skinSakura' },
   { id: 'galaxy', labelKey: 'skinGalaxy' },
+  { id: 'prism', labelKey: 'back_prism' },
+  { id: 'obsidian', labelKey: 'back_obsidian' },
 ];
 
 interface AuthModalProps {
@@ -52,12 +62,17 @@ export function AuthModal({
   const [tab, setTab] = useState<'profile' | 'login' | 'register'>('profile');
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [avatar, setAvatar] = useState(user?.avatar ?? '🦊');
+  const [avatarFrame, setAvatarFrame] = useState<AvatarFrameId>(user?.avatarFrame ?? 'none');
   const [cardBack, setCardBack] = useState<CardBackSkin>(user?.cardBack ?? 'classic');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isMember = Boolean(user && !user.isGuest);
+  const levelInfo = computeLevelInfo(user?.stats?.xp ?? 0);
+  const myLevel = isMember ? levelInfo.level : 1;
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -76,7 +91,11 @@ export function AuthModal({
     if (user) {
       setDisplayName(user.displayName);
       setAvatar(user.avatar);
+      setAvatarFrame(user.avatarFrame ?? 'none');
       setCardBack(user.cardBack ?? 'classic');
+      if (!user.isGuest) {
+        setTab('profile');
+      }
     }
   }, [user]);
 
@@ -90,6 +109,8 @@ export function AuthModal({
     if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR') return t('errAccountForAvatar');
     if (msg === 'AVATAR_UPLOAD_DISABLED') return t('avatarUploadDisabledNotice');
     if (msg === 'AVATAR_INVALID' || msg === 'AVATAR_TOO_LARGE') return t('errAvatarInvalid');
+    if (msg === 'COSMETIC_LOCKED') return t('COSMETIC_LOCKED');
+    if (msg === 'RATE_LIMITED') return t('rateLimitedMsg');
     return msg;
   };
 
@@ -101,6 +122,7 @@ export function AuthModal({
       await onUpdateProfile({
         displayName: displayName.trim() || user?.displayName,
         avatar,
+        avatarFrame: isMember ? avatarFrame : undefined,
         cardBack,
       });
       onClose();
@@ -153,8 +175,15 @@ export function AuthModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-white/30 bg-[#10131e]/95 p-6 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-display text-xl font-black text-white">{t('accountBtn')}</h2>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="font-display text-xl font-black text-white">{t('accountBtn')}</h2>
+            {isMember && user?.username && (
+              <span className="flex items-center gap-1 rounded-full border border-[#28d4f0]/40 bg-[#28d4f0]/15 px-2.5 py-0.5 text-xs font-bold text-[#28d4f0]">
+                <UserCheck className="h-3 w-3" />@{user.username}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -166,8 +195,22 @@ export function AuthModal({
         </div>
 
         {/* Persistent Stats Strip for Registered Users */}
-        {user && !user.isGuest && user.stats && (
+        {isMember && user?.stats && (
           <div className="mb-4 space-y-2">
+            <div className="rounded-2xl border border-white/15 bg-black/35 px-3 py-2">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-[#ffbe3d]">
+                  {t('xpLevelLabel', { level: levelInfo.level })} • {t(levelInfo.rankKey)}
+                </span>
+                <span className="tabular-nums text-slate-300">{levelInfo.totalXp} XP</span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#ffbe3d] to-[#28d4f0]"
+                  style={{ width: `${levelInfo.progressPct}%` }}
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/10 p-2.5 text-center">
               <div>
                 <div className="font-display text-base font-black text-white tabular-nums">
@@ -213,45 +256,47 @@ export function AuthModal({
           </div>
         )}
 
-        {/* Tabs */}
-        <div className="mb-5 grid grid-cols-3 rounded-xl border border-white/15 bg-black/45 p-1 text-sm font-bold">
-          <button
-            type="button"
-            onClick={() => {
-              setTab('profile');
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 transition-colors ${
-              tab === 'profile' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
-            }`}
-          >
-            {t('authTabGuest')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('login');
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 transition-colors ${
-              tab === 'login' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
-            }`}
-          >
-            {t('authTabLogin')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab('register');
-              setError(null);
-            }}
-            className={`rounded-lg py-1.5 transition-colors ${
-              tab === 'register' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
-            }`}
-          >
-            {t('authTabRegister')}
-          </button>
-        </div>
+        {/* Tabs — only shown for Guests so logged-in members never see Guest/Login tabs */}
+        {!isMember && (
+          <div className="mb-5 grid grid-cols-3 rounded-xl border border-white/15 bg-black/45 p-1 text-sm font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('profile');
+                setError(null);
+              }}
+              className={`rounded-lg py-1.5 transition-colors ${
+                tab === 'profile' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
+              }`}
+            >
+              {t('authTabGuest')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('login');
+                setError(null);
+              }}
+              className={`rounded-lg py-1.5 transition-colors ${
+                tab === 'login' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
+              }`}
+            >
+              {t('authTabLogin')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('register');
+                setError(null);
+              }}
+              className={`rounded-lg py-1.5 transition-colors ${
+                tab === 'register' ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]' : 'text-slate-300'
+              }`}
+            >
+              {t('authTabRegister')}
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-xl border border-red-400/50 bg-red-500/20 px-3.5 py-2.5 text-sm font-semibold text-red-200">
@@ -351,26 +396,69 @@ export function AuthModal({
               </div>
             </div>
 
+            {isMember && (
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-300">
+                  {t('avatarFrameLabel')}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {AVATAR_FRAMES.map((fr) => {
+                    const unlocked = isFrameUnlocked(fr, myLevel);
+                    const reqLv = AVATAR_FRAME_UNLOCK_LEVEL[fr];
+                    return (
+                      <button
+                        key={fr}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => setAvatarFrame(fr)}
+                        className={`flex flex-col items-center gap-1 rounded-xl p-1.5 transition-transform ${
+                          avatarFrame === fr
+                            ? 'scale-105 bg-[#ffbe3d]/20 ring-2 ring-[#ffbe3d]'
+                            : unlocked
+                              ? 'bg-white/5 opacity-85 hover:opacity-100'
+                              : 'cursor-not-allowed bg-black/35 opacity-45'
+                        }`}
+                      >
+                        <AvatarPortrait avatar={avatar} frame={fr} size="xs" />
+                        <span className="text-[10px] font-bold text-slate-200">
+                          {unlocked ? t(`frame_${fr}`) : `🔒 ${t('unlockAtLv', { lv: reqLv })}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="mb-1.5 block text-sm font-semibold text-slate-300">
                 {t('cardBackLabel')}
               </label>
-              <div className="grid grid-cols-5 gap-2">
-                {CARD_BACK_SKINS.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setCardBack(s.id)}
-                    className={`flex flex-col items-center gap-1 rounded-xl p-1.5 transition-transform ${
-                      cardBack === s.id
-                        ? 'scale-105 ring-2 ring-[#ffbe3d] bg-[#ffbe3d]/20'
-                        : 'opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <UnoCard faceDown cardBack={s.id} size="xs" />
-                    <span className="text-[10px] font-bold text-slate-200">{t(s.labelKey)}</span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-4 gap-2">
+                {CARD_BACK_SKINS.map((s) => {
+                  const unlocked = isCardBackUnlocked(s.id, myLevel);
+                  const reqLv = CARD_BACK_UNLOCK_LEVEL[s.id];
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => setCardBack(s.id)}
+                      className={`flex flex-col items-center gap-1 rounded-xl p-1.5 transition-transform ${
+                        cardBack === s.id
+                          ? 'scale-105 ring-2 ring-[#ffbe3d] bg-[#ffbe3d]/20'
+                          : unlocked
+                            ? 'opacity-80 hover:opacity-100'
+                            : 'cursor-not-allowed bg-black/35 opacity-45'
+                      }`}
+                    >
+                      <UnoCard faceDown cardBack={s.id} size="xs" />
+                      <span className="text-[10px] font-bold text-slate-200">
+                        {unlocked ? t(s.labelKey) : `🔒 ${t('unlockAtLv', { lv: reqLv })}`}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -379,7 +467,7 @@ export function AuthModal({
               disabled={busy}
               className="w-full rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-2.5 font-display text-base font-black text-[#0b0d12] transition-opacity hover:opacity-95 disabled:opacity-50"
             >
-              {t('saveGuestBtn')}
+              {isMember ? t('saveProfileBtn') : t('saveGuestBtn')}
             </button>
 
             {user && !user.isGuest && (

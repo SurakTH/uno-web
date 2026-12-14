@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, Check, X } from 'lucide-react';
 import type { Card, CardColor, EmoteBurst, HouseRules, SanitizedPlayerSeat, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
+import { triggerHaptic } from '../lib/haptics.ts';
 import { usePreferences } from '../lib/preferences.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
@@ -482,7 +483,14 @@ export function PlayerHand({
                           : playable
                             ? 'is-playable'
                             : ''
-                  } ${isNew ? 'animate-card-enter' : ''}`}
+                  } ${
+                    turnSeq <= 1 && isNew
+                      ? 'animate-card-deal'
+                      : isNew
+                        ? 'animate-card-enter'
+                        : ''
+                  }`}
+                  onClick={() => triggerHaptic('tap')}
                   style={
                     {
                       zIndex: isSelected ? 45 : isPeeked ? 48 : playable ? 20 + idx : idx + 1,

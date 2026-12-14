@@ -3,7 +3,9 @@ import express, { type Request, type Response } from 'express';
 import { isCardBackUnlocked, isFrameUnlocked } from '@uno/shared';
 import type { AuthUser, AvatarFrameId, CardBackSkin } from '@uno/shared';
 import { config, getEffectivePolicy, isAdminUsername } from './config.js';
+import { createRateLimiter } from './rateLimit.js';
 import {
+  deleteAccountCompletely,
   deleteSession,
   getUserActiveRoom,
   loadAccountById,
@@ -128,12 +130,25 @@ async function resolveValidActiveRoom(userId: string): Promise<string | null> {
 
 export interface AuthRouterDeps {
   onProfileUpdated?: (user: AuthUser) => Promise<void>;
+  onAccountDeleted?: (userId: string) => Promise<void>;
 }
+
+const authStrictLimiter = createRateLimiter({
+  prefix: 'auth_strict',
+  windowSeconds: 60,
+  maxRequests: 15,
+});
+
+const guestLimiter = createRateLimiter({
+  prefix: 'auth_guest',
+  windowSeconds: 60,
+  maxRequests: 30,
+});
 
 export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
   const router = express.Router();
 
-  router.post('/guest', async (req: Request, res: Response) => {
+  router.post('/guest', guestLimiter, async (req: Request, res: Response) => {
     try {
       if (!getEffectivePolicy().allowGuestPlay) {
         res.status(403).json({ error: 'GUEST_DISABLED' });
@@ -169,7 +184,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
     }
   });
 
-  router.post('/register', async (req: Request, res: Response) => {
+  router.post('/register', authStrictLimiter, async (req: Request, res: Response) => {
     try {
       const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -232,7 +247,7 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
     }
   });
 
-  router.post('/login', async (req: Request, res: Response) => {
+  router.post('/login', authStrictLimiter, async (req: Request, res: Response) => {
     try {
       const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -318,29 +333,31 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
       let nextCardBack = user.cardBack ?? 'classic';
       let nextFrame = user.avatarFrame ?? 'none';
 
-      if (!user.isGuest) {
-        const stats = await loadUserStats(user.id);
-        const level = stats.level ?? 1;
-        if (req.body?.cardBack !== undefined) {
-          const cand = sanitizeCardBack(req.body.cardBack);
-          if (!isCardBackUnlocked(cand, level)) {
-            res.status(403).json({ error: 'COSMETIC_LOCKED' });
-            return;
-          }
-          nextCardBack = cand;
+      let stats = !user.isGuest ? await loadUserStats(user.id) : undefined;
+      const level = stats?.level ?? 1;
+
+      if (req.body?.cardBack !== undefined) {
+        const cand = sanitizeCardBack(req.body.cardBack);
+        if (!isCardBackUnlocked(cand, level)) {
+          res.status(403).json({ error: 'COSMETIC_LOCKED' });
+          return;
         }
-        if (req.body?.avatarFrame !== undefined) {
-          const candFrame = sanitizeAvatarFrame(req.body.avatarFrame);
-          if (!isFrameUnlocked(candFrame, level)) {
-            res.status(403).json({ error: 'COSMETIC_LOCKED' });
-            return;
-          }
-          nextFrame = candFrame;
-        }
+        nextCardBack = cand;
       }
 
-      const updated: AuthUser = {
+      if (!user.isGuest && req.body?.avatarFrame !== undefined) {
+        const candFrame = sanitizeAvatarFrame(req.body.avatarFrame);
+        if (!isFrameUnlocked(candFrame, level)) {
+          res.status(403).json({ error: 'COSMETIC_LOCKED' });
+          return;
+        }
+        nextFrame = candFrame;
+      }
+
+      const isAdmin = !user.isGuest && isAdminUsername(user.username);
+      const sessionUser: AuthUser = {
         ...user,
+        stats: undefined,
         displayName: sanitizeDisplayName(req.body?.displayName, user.displayName),
         avatar:
           req.body?.avatar !== undefined
@@ -351,27 +368,28 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
             : user.avatar,
         avatarFrame: nextFrame,
         cardBack: nextCardBack,
+        isAdmin,
       };
 
-      const ttl = updated.isGuest ? config.guestSessionTtlSeconds : config.accountSessionTtlSeconds;
-      await saveSession(token, updated, ttl);
+      const ttl = sessionUser.isGuest ? config.guestSessionTtlSeconds : config.accountSessionTtlSeconds;
+      await saveSession(token, sessionUser, ttl);
 
-      if (!updated.isGuest) {
-        const account = await loadAccountById(updated.id);
+      if (!sessionUser.isGuest) {
+        const account = await loadAccountById(sessionUser.id);
         if (account) {
-          account.displayName = updated.displayName;
-          account.avatar = updated.avatar;
-          account.avatarFrame = updated.avatarFrame;
-          account.cardBack = updated.cardBack;
+          account.displayName = sessionUser.displayName;
+          account.avatar = sessionUser.avatar;
+          account.avatarFrame = sessionUser.avatarFrame;
+          account.cardBack = sessionUser.cardBack;
           await saveAccount(account);
         }
       }
 
       if (deps.onProfileUpdated) {
-        await deps.onProfileUpdated(updated);
+        await deps.onProfileUpdated(sessionUser);
       }
 
-      res.json({ user: updated });
+      res.json({ user: { ...sessionUser, isAdmin, stats } });
     } catch (err) {
       const msg = (err as Error).message;
       if (msg === 'ACCOUNT_REQUIRED_FOR_AVATAR' || msg === 'AVATAR_UPLOAD_DISABLED') {
@@ -411,6 +429,78 @@ export function createAuthRouter(deps: AuthRouterDeps = {}): express.Router {
         return;
       }
       res.status(500).json({ error: msg });
+    }
+  });
+
+  router.post('/change-password', authStrictLimiter, async (req: Request, res: Response) => {
+    try {
+      const token = extractBearerToken(req);
+      if (!token) {
+        res.status(401).json({ error: 'UNAUTHORIZED' });
+        return;
+      }
+      const user = await loadSession(token);
+      if (!user) {
+        res.status(401).json({ error: 'SESSION_EXPIRED' });
+        return;
+      }
+      if (user.isGuest) {
+        res.status(403).json({ error: 'ACCOUNT_REQUIRED' });
+        return;
+      }
+
+      const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+      const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+      if (newPassword.length < 4 || newPassword.length > 64) {
+        res.status(400).json({ error: 'PASSWORD_INVALID' });
+        return;
+      }
+
+      const account = await loadAccountById(user.id);
+      if (!account || !verifyPassword(currentPassword, account.passwordHash)) {
+        res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+        return;
+      }
+
+      account.passwordHash = hashPassword(newPassword);
+      await saveAccount(account);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  router.delete('/account', authStrictLimiter, async (req: Request, res: Response) => {
+    try {
+      const token = extractBearerToken(req);
+      if (!token) {
+        res.status(401).json({ error: 'UNAUTHORIZED' });
+        return;
+      }
+      const user = await loadSession(token);
+      if (!user) {
+        res.status(401).json({ error: 'SESSION_EXPIRED' });
+        return;
+      }
+      if (user.isGuest) {
+        res.status(403).json({ error: 'ACCOUNT_REQUIRED' });
+        return;
+      }
+
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const account = await loadAccountById(user.id);
+      if (!account || !verifyPassword(password, account.passwordHash)) {
+        res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+        return;
+      }
+
+      if (deps.onAccountDeleted) {
+        await deps.onAccountDeleted(user.id).catch(() => undefined);
+      }
+      await deleteAccountCompletely(account, token);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
     }
   });
 

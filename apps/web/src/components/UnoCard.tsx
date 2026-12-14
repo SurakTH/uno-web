@@ -136,6 +136,8 @@ function pipLabel(value: Card['value']): string {
       return '+6';
     case 'wild10':
       return '+10';
+    case 'wild_target4':
+      return '🎯+4';
     default:
       return value;
   }
@@ -162,6 +164,17 @@ function CenterArt({ value }: { value: Card['value'] }) {
         <div className="absolute top-0 left-3 h-6 w-4 -rotate-3 rounded border border-white bg-[#2fb327] shadow sm:h-7 sm:w-5" />
         <div className="absolute top-2 left-4.5 h-6 w-4 rotate-6 rounded border border-white bg-[#e52521] shadow sm:h-7 sm:w-5" />
         <div className="absolute top-3.5 left-2 h-6 w-4 rotate-12 rounded border border-white bg-[#f7b900] shadow sm:h-7 sm:w-5" />
+      </div>
+    );
+  }
+
+  if (value === 'wild_target4') {
+    return (
+      <div className="flex flex-col items-center justify-center leading-none">
+        <span className="text-base sm:text-lg">🎯</span>
+        <span className="uno-card-text font-display text-lg font-black text-[#ffbe3d] sm:text-xl">
+          +4
+        </span>
       </div>
     );
   }

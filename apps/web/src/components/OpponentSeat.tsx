@@ -1,7 +1,23 @@
-import type { EmoteBurst, SanitizedPlayerSeat, TauntBurst } from '@uno/shared';
+import type { EmoteBurst, FlipSide, SanitizedPlayerSeat, TauntBurst } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
+
+const OPP_DOT_COLORS: Record<string, string> = {
+  red: 'bg-[#ff3b30]',
+  blue: 'bg-[#38a3ff]',
+  green: 'bg-[#5de04c]',
+  yellow: 'bg-[#ffe23b]',
+  wild: 'bg-gradient-to-br from-[#ff3b30] via-[#ffe23b] to-[#38a3ff]',
+};
+
+const DARK_OPP_DOT_COLORS: Record<string, string> = {
+  red: 'bg-[#ec4899]',
+  blue: 'bg-[#14b8a6]',
+  green: 'bg-[#9333ea]',
+  yellow: 'bg-[#f97316]',
+  wild: 'bg-gradient-to-br from-[#ec4899] via-[#f97316] to-[#14b8a6]',
+};
 
 interface OpponentSeatProps {
   player: SanitizedPlayerSeat;
@@ -14,6 +30,9 @@ interface OpponentSeatProps {
   fanSide?: 'top' | 'left' | 'right';
   compact?: boolean;
   gameMode?: 'ffa' | 'team2v2';
+  flipMode?: boolean;
+  flipSide?: FlipSide;
+  onInspectOpposite?: (player: SanitizedPlayerSeat) => void;
   onCatchUno: (targetId: string) => void;
 }
 
@@ -28,10 +47,16 @@ export function OpponentSeat({
   fanSide = 'top',
   compact = false,
   gameMode = 'ffa',
+  flipMode = false,
+  flipSide = 'light',
+  onInspectOpposite,
   onCatchUno,
 }: OpponentSeatProps) {
   const { t } = useI18n();
   const visibleCount = Math.min(player.cardCount, 7);
+  const hasOpposite = Boolean(flipMode && player.oppositeCards && player.oppositeCards.length > 0);
+  const oppositeIsDark = flipSide === 'light';
+  const dotPalette = oppositeIsDark ? DARK_OPP_DOT_COLORS : OPP_DOT_COLORS;
 
   if (compact) {
     return (
@@ -111,6 +136,25 @@ export function OpponentSeat({
           {player.cardCount}
         </div>
 
+        {hasOpposite && onInspectOpposite && (
+          <button
+            type="button"
+            onClick={() => onInspectOpposite(player)}
+            className="flex items-center gap-0.5 rounded-lg border border-white/25 bg-black/55 px-1.5 py-1 text-[10px] font-bold text-[#28d4f0] hover:border-[#28d4f0]"
+            title={t('flipOppositePill', { count: player.oppositeCards!.length })}
+          >
+            <div className="flex -space-x-0.5">
+              {player.oppositeCards!.slice(0, 4).map((c, idx) => (
+                <span
+                  key={idx}
+                  className={`h-2.5 w-1.5 rounded-[2px] border border-white/60 ${dotPalette[c.color] ?? 'bg-slate-400'}`}
+                />
+              ))}
+            </div>
+            <span aria-hidden="true">👁</span>
+          </button>
+        )}
+
         {isVulnerable && !isSpectator && (
           <button
             type="button"
@@ -132,24 +176,44 @@ export function OpponentSeat({
         : '';
 
   const fanCards = (
-    <div className={`relative flex flex-col items-center transition-transform duration-300 ${fanTiltClass}`}>
+    <div
+      className={`relative flex flex-col items-center transition-transform duration-300 ${fanTiltClass} ${
+        hasOpposite && onInspectOpposite ? 'cursor-pointer' : ''
+      }`}
+      onClick={hasOpposite && onInspectOpposite ? () => onInspectOpposite(player) : undefined}
+      title={hasOpposite ? t('flipOppositePill', { count: player.oppositeCards!.length }) : undefined}
+    >
       <div className="flex items-center justify-center">
         {Array.from({ length: visibleCount }).map((_, idx) => {
           const mid = (visibleCount - 1) / 2;
           const deg = (idx - mid) * 7;
+          const oppFace = hasOpposite ? player.oppositeCards![idx] : undefined;
           return (
             <div
               key={idx}
               className={idx === 0 ? '' : '-ml-5 sm:-ml-6'}
               style={{ transform: `rotate(${deg}deg)` }}
             >
-              <UnoCard faceDown cardBack={player.cardBack} size="xs" />
+              {oppFace ? (
+                <UnoCard
+                  card={{ id: `opp_${player.id}_${idx}`, color: oppFace.color, value: oppFace.value }}
+                  darkSide={oppositeIsDark}
+                  size="xs"
+                />
+              ) : (
+                <UnoCard faceDown cardBack={player.cardBack} size="xs" />
+              )}
             </div>
           );
         })}
       </div>
+      {hasOpposite && (
+        <span className="mt-0.5 rounded-full border border-white/25 bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-[#28d4f0] shadow">
+          👁 {player.oppositeCards!.length}
+        </span>
+      )}
       {/* Glossy tabletop reflection underneath fanned opponent cards */}
-      {visibleCount > 0 && (
+      {visibleCount > 0 && !hasOpposite && (
         <div
           className="pointer-events-none -mt-3 flex origin-top -scale-y-75 items-center justify-center opacity-20 blur-[1px]"
           aria-hidden="true"

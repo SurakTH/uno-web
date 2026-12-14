@@ -9,6 +9,7 @@ export type BotDecision =
   | { type: 'pass_turn' }
   | { type: 'choose_color'; color: CardColor }
   | { type: 'choose_swap'; targetPlayerId: string }
+  | { type: 'choose_target4'; color: CardColor; targetPlayerId: string }
   | { type: 'wild4_response'; action: 'accept' | 'challenge' };
 
 function pickMostCommonColor(
@@ -56,6 +57,9 @@ function cardScore(
   }
   if (card.value === 'wild5') {
     return nextOpponentCardCount <= 3 ? 96 : 24;
+  }
+  if (card.value === 'wild_target4') {
+    return nextOpponentCardCount <= 3 ? 95 : 42;
   }
   if (card.value === 'wild4') {
     return difficulty === 'hard' ? (nextOpponentCardCount <= 2 ? 95 : 15) : 35;
@@ -140,6 +144,25 @@ export function decideBotMove(
     }
     const sorted = [...others].sort((a, b) => a.hand.length - b.hand.length);
     return { type: 'choose_swap', targetPlayerId: sorted[0].id };
+  }
+
+  if (game.phase === 'awaiting_target4') {
+    const color =
+      difficulty === 'easy'
+        ? allowedColors[Math.floor(rng() * allowedColors.length)] ?? 'red'
+        : pickMostCommonColor(bot.hand, rng, bannedColor);
+    const others = players.filter((p) => {
+      if (p.id === botId || p.eliminated) return false;
+      if (rules.gameMode === 'team2v2' && bot.team && p.team === bot.team) return false;
+      return true;
+    });
+    const fallbackPool = others.length > 0 ? others : players.filter((p) => p.id !== botId && !p.eliminated);
+    if (difficulty === 'easy') {
+      const target = fallbackPool[Math.floor(rng() * fallbackPool.length)];
+      return { type: 'choose_target4', color, targetPlayerId: target.id };
+    }
+    const sorted = [...fallbackPool].sort((a, b) => a.hand.length - b.hand.length);
+    return { type: 'choose_target4', color, targetPlayerId: sorted[0].id };
   }
 
   if (game.phase === 'awaiting_wild4_response') {

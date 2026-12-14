@@ -25,6 +25,7 @@ export function createUnoDeck(
   noMercyMode = false,
   flipMode = false,
   rng: () => number = Math.random,
+  wildTarget4 = false,
 ): Card[] {
   const deck: Card[] = [];
   let seq = 1;
@@ -53,8 +54,13 @@ export function createUnoDeck(
       pushCard('wild', 'wild');
       pushCard('wild', 'wild4');
     }
+    if (wildTarget4) {
+      for (let i = 0; i < 2; i++) {
+        pushCard('wild', 'wild_target4');
+      }
+    }
 
-    // Build matching Dark Side faces (116 total)
+    // Build matching Dark Side faces (116 total, or 118 with wildTarget4)
     const darkFaces: CardFace[] = [];
     for (const color of CARD_COLORS) {
       darkFaces.push({ color, value: '0' });
@@ -70,6 +76,11 @@ export function createUnoDeck(
     for (let i = 0; i < 4; i++) {
       darkFaces.push({ color: 'wild', value: 'wild' });
       darkFaces.push({ color: 'wild', value: 'wild5' });
+    }
+    if (wildTarget4) {
+      for (let i = 0; i < 2; i++) {
+        darkFaces.push({ color: 'wild', value: 'wild5' });
+      }
     }
 
     const shuffledDark = shuffle(darkFaces, rng);
@@ -104,6 +115,12 @@ export function createUnoDeck(
     for (let i = 0; i < 2; i++) {
       pushCard('wild', 'wild6');
       pushCard('wild', 'wild10');
+    }
+  }
+
+  if (wildTarget4) {
+    for (let i = 0; i < 2; i++) {
+      pushCard('wild', 'wild_target4');
     }
   }
 

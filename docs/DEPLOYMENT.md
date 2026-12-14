@@ -5,7 +5,7 @@
 `docker-compose.yml` provisions 3 services:
 1. **`redis`** (`redis:7-alpine`): Runs with `--appendonly yes` and persists data to the named volume `redis_data`.
 2. **`server`** (`Dockerfile.server`): Multi-stage Node 22 Alpine build exposing port `3001` internally with `/api/health` healthcheck.
-3. **`web`** (`Dockerfile.web`): Multi-stage Vite build served by `nginx:1.27-alpine` on `${WEB_PORT:-8080}:80`, proxying `/api/` and `/socket.io/` to `server:3001` with `client_max_body_size 2m`, `Cache-Control: no-store` on `index.html` (prevents stale frontend cache after redeploys), and immutable caching on `/assets/`.
+3. **`web`** (`Dockerfile.web`): Multi-stage Vite build (with vendor/route code-splitting and PWA icons `/icon-192.png`, `/icon-512.png`, `/icon-maskable-512.png`, `/apple-touch-icon.png`) served by `nginx:1.27-alpine` on `${WEB_PORT:-8080}:80`, proxying `/api/` and `/socket.io/` to `server:3001` with `client_max_body_size 2m`, `Cache-Control: no-store` on `index.html` (prevents stale frontend cache after redeploys), and immutable caching on `/assets/`.
 
 ```bash
 # Start / rebuild in detached mode

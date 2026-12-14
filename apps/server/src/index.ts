@@ -22,11 +22,26 @@ import {
   type ServerPolicyOverride,
 } from './redis.js';
 import { RoomManager } from './roomManager.js';
+import { createRateLimiter } from './rateLimit.js';
 import { attachSocketHandlers } from './socketHandlers.js';
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '512kb' }));
+
+const generalApiLimiter = createRateLimiter({
+  prefix: 'api_general',
+  windowSeconds: 60,
+  maxRequests: 120,
+});
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health' || req.path === '/version') {
+    next();
+    return;
+  }
+  void generalApiLimiter(req, res, next);
+});
 
 const httpServer = http.createServer(app);
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
@@ -201,6 +216,7 @@ app.use(
   '/api/auth',
   createAuthRouter({
     onProfileUpdated: (user) => roomManager.syncUserProfileInActiveRoom(user),
+    onAccountDeleted: (userId) => roomManager.handleAccountDeleted(userId),
   }),
 );
 

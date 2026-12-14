@@ -135,6 +135,9 @@ export function LobbyView({
       HouseRules,
       | 'noMercyMode'
       | 'flipMode'
+      | 'flipShowOppositeSide'
+      | 'wildTarget4'
+      | 'botBanter'
       | 'chaosMode'
       | 'multiPlayNumbers'
       | 'jumpIn'
@@ -154,10 +157,13 @@ export function LobbyView({
       void onUpdateRules({ noMercyMode: true, flipMode: false });
       return;
     }
-    void onUpdateRules({ [key]: !room.rules[key] });
+    const curVal = key === 'botBanter' || key === 'flipShowOppositeSide'
+      ? room.rules[key] !== false
+      : Boolean(room.rules[key]);
+    void onUpdateRules({ [key]: !curVal });
   };
 
-  const applyPreset = (preset: 'classic' | 'flip' | 'nomercy' | 'chaos' | 'blitz') => {
+  const applyPreset = (preset: 'classic' | 'flip' | 'nomercy' | 'chaos' | 'blitz' | 'bo3') => {
     if (!isHost) return;
     if (preset === 'classic') {
       void onUpdateRules({
@@ -221,6 +227,23 @@ export function LobbyView({
         startingHandSize: 7,
         botSpeed: 'normal',
         botDelaySeconds: 3,
+        turnTimerSeconds: 30,
+      });
+    } else if (preset === 'bo3') {
+      void onUpdateRules({
+        flipMode: false,
+        noMercyMode: false,
+        seriesTargetWins: 2,
+        targetScore: 0,
+        stackDraw2: true,
+        stackDraw4: true,
+        wildTarget4: true,
+        multiPlayNumbers: true,
+        jumpIn: false,
+        chaosMode: false,
+        startingHandSize: 7,
+        botSpeed: 'normal',
+        botDelaySeconds: 2.5,
         turnTimerSeconds: 30,
       });
     } else {
@@ -306,7 +329,11 @@ export function LobbyView({
 
   const ruleToggleItems = [
     ['flipMode', 'ruleFlipMode', 'ruleFlipModeDesc'],
+    ...(room.rules.flipMode
+      ? ([['flipShowOppositeSide', 'ruleFlipShowOpposite', 'ruleFlipShowOppositeDesc']] as const)
+      : []),
     ['noMercyMode', 'ruleNoMercy', 'ruleNoMercyDesc'],
+    ['wildTarget4', 'ruleWildTarget4', 'ruleWildTarget4Desc'],
     ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
     ['multiPlayNumbers', 'ruleMultiPlay', 'ruleMultiPlayDesc'],
     ['jumpIn', 'ruleJumpIn', 'ruleJumpInDesc'],
@@ -314,16 +341,25 @@ export function LobbyView({
     ['stackDraw4', 'ruleStack4', 'ruleStack4Desc'],
     ['drawUntilPlayable', 'ruleDrawUntil', 'ruleDrawUntilDesc'],
     ['sevenZeroSwap', 'ruleSevenZero', 'ruleSevenZeroDesc'],
+    ['botBanter', 'ruleBotBanter', 'ruleBotBanterDesc'],
     ['allowAutoPlay', 'ruleAllowAutoPlay', 'ruleAllowAutoPlayDesc'],
   ] as const;
 
-  const activeRuleCount = ruleToggleItems.filter(([k]) => room.rules[k]).length;
+  const isRuleEnabled = (k: (typeof ruleToggleItems)[number][0]) =>
+    k === 'botBanter' || k === 'flipShowOppositeSide'
+      ? room.rules[k] !== false
+      : Boolean(room.rules[k]);
+
+  const activeRuleCount = ruleToggleItems.filter(([k]) => isRuleEnabled(k)).length;
   const team2v2Blocked = room.rules.gameMode === 'team2v2' && room.players.length !== 4;
 
   const activeBadges: string[] = [];
   if (room.rules.gameMode === 'team2v2') activeBadges.push('2v2');
+  if (room.rules.seriesTargetWins === 2) activeBadges.push('Bo3 🏆');
+  if (room.rules.seriesTargetWins === 3) activeBadges.push('Bo5 🏆');
   if (room.rules.flipMode) activeBadges.push('Flip 🌓');
   if (room.rules.noMercyMode) activeBadges.push('No Mercy');
+  if (room.rules.wildTarget4) activeBadges.push('Target +4 🎯');
   if (room.rules.chaosMode) activeBadges.push('Chaos');
   if (room.rules.multiPlayNumbers) activeBadges.push('Combo');
   if (room.rules.jumpIn) activeBadges.push('Jump-In');
@@ -773,7 +809,7 @@ export function LobbyView({
                 {isHost && (
                   <div className="rounded-2xl border border-white/15 bg-black/35 p-3">
                     <div className="mb-2 text-xs font-bold text-slate-300">{t('presetsLabel')}</div>
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                       <button
                         type="button"
                         onClick={() => applyPreset('classic')}
@@ -808,6 +844,13 @@ export function LobbyView({
                         className="rounded-xl bg-[#28d4f0]/20 py-1.5 text-xs font-bold text-[#28d4f0] whitespace-nowrap hover:bg-[#28d4f0] hover:text-[#0b0d12]"
                       >
                         {t('presetBlitz')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyPreset('bo3')}
+                        className="rounded-xl bg-[#ffbe3d]/20 py-1.5 text-xs font-bold text-[#ffbe3d] whitespace-nowrap hover:bg-[#ffbe3d] hover:text-[#0b0d12]"
+                      >
+                        {t('presetBo3')}
                       </button>
                     </div>
                   </div>
@@ -972,46 +1015,87 @@ export function LobbyView({
                   </div>
                 </div>
 
-                {/* Target Score (Presets + Custom Number 0 or 50..2000) */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5">
-                  <span className="text-xs font-bold text-white">{t('targetScoreLabel')}</span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {([0, 200, 500] as const).map((pts) => (
-                      <button
-                        key={pts}
-                        type="button"
-                        disabled={!isHost}
-                        onClick={() => void onUpdateRules({ targetScore: pts })}
-                        className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
-                          room.rules.targetScore === pts
-                            ? 'bg-[#ffbe3d] text-[#0b0d12]'
-                            : 'bg-black/45 text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        {pts === 0 ? t('targetSingle') : `${pts}`}
-                      </button>
-                    ))}
-                    <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/50 px-2 py-1">
-                      <input
-                        type="number"
-                        min={0}
-                        max={2000}
-                        step={50}
-                        disabled={!isHost}
-                        value={targetDraft}
-                        onChange={(e) => setTargetDraft(e.target.value)}
-                        onBlur={commitTarget}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') commitTarget();
-                        }}
-                        aria-label={t('targetScoreLabel')}
-                        className="tabular-nums w-12 bg-transparent text-center text-xs font-black text-[#ffbe3d] outline-none disabled:opacity-60"
-                      />
-                      <span className="text-[11px] font-semibold text-slate-400">
-                        {t('unitPts')}
-                      </span>
+                {/* Unified Match Format (Single / Bo3 / Bo5 / Points) */}
+                <div className="space-y-2 rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">{t('matchFormatLabel')}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'single', label: t('formatSingle'), active: !room.rules.seriesTargetWins && room.rules.targetScore === 0 },
+                          { id: 'bo3', label: t('formatBo3'), active: room.rules.seriesTargetWins === 2 },
+                          { id: 'bo5', label: t('formatBo5'), active: room.rules.seriesTargetWins === 3 },
+                          { id: 'pts', label: t('formatPoints'), active: room.rules.targetScore > 0 },
+                        ] as const
+                      ).map((fmt) => (
+                        <button
+                          key={fmt.id}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => {
+                            if (fmt.id === 'single') {
+                              void onUpdateRules({ seriesTargetWins: 0, targetScore: 0 });
+                            } else if (fmt.id === 'bo3') {
+                              void onUpdateRules({ seriesTargetWins: 2, targetScore: 0 });
+                            } else if (fmt.id === 'bo5') {
+                              void onUpdateRules({ seriesTargetWins: 3, targetScore: 0 });
+                            } else {
+                              void onUpdateRules({
+                                seriesTargetWins: 0,
+                                targetScore: room.rules.targetScore > 0 ? room.rules.targetScore : 200,
+                              });
+                            }
+                          }}
+                          className={`rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
+                            fmt.active
+                              ? 'bg-[#ffbe3d] text-[#0b0d12]'
+                              : 'bg-black/45 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {fmt.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
+                  {room.rules.targetScore > 0 && (
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-white/10 pt-2">
+                      {([200, 500, 1000] as const).map((pts) => (
+                        <button
+                          key={pts}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => void onUpdateRules({ targetScore: pts, seriesTargetWins: 0 })}
+                          className={`tabular-nums rounded-xl px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors ${
+                            room.rules.targetScore === pts
+                              ? 'bg-[#28d4f0] text-[#0b0d12]'
+                              : 'bg-black/45 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {pts}
+                        </button>
+                      ))}
+                      <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/50 px-2 py-1">
+                        <input
+                          type="number"
+                          min={50}
+                          max={2000}
+                          step={50}
+                          disabled={!isHost}
+                          value={targetDraft}
+                          onChange={(e) => setTargetDraft(e.target.value)}
+                          onBlur={commitTarget}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitTarget();
+                          }}
+                          aria-label={t('targetScoreLabel')}
+                          className="tabular-nums w-14 bg-transparent text-center text-xs font-black text-[#ffbe3d] outline-none disabled:opacity-60"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          {t('unitPts')}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1022,7 +1106,7 @@ export function LobbyView({
                   <label
                     key={key}
                     className={`flex items-start justify-between gap-2 rounded-2xl border p-3 transition-colors ${
-                      room.rules[key]
+                      isRuleEnabled(key)
                         ? 'border-[#ffbe3d]/60 bg-[#ffbe3d]/10'
                         : 'border-white/10 bg-white/5'
                     } ${isHost ? 'cursor-pointer hover:border-[#ffbe3d]' : 'opacity-80'}`}
@@ -1036,7 +1120,7 @@ export function LobbyView({
                     <input
                       type="checkbox"
                       disabled={!isHost}
-                      checked={room.rules[key]}
+                      checked={isRuleEnabled(key)}
                       onChange={() => toggleRule(key)}
                       className="mt-0.5 h-4 w-4 shrink-0 accent-[#ffbe3d]"
                     />

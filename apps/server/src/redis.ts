@@ -367,6 +367,38 @@ export async function loadMatchHistory(userId: string): Promise<MatchHistoryEntr
   return out;
 }
 
+export async function awardSpectatorPredictionXp(
+  userId: string,
+  xpBonus = 30,
+): Promise<{ xpAwarded: number; newLevel: number }> {
+  const stats = await loadUserStats(userId);
+  const newXp = (stats.xp ?? 0) + xpBonus;
+  const newLevel = computeLevelInfo(newXp).level;
+  stats.xp = newXp;
+  stats.level = newLevel;
+  await redis.set(KEYS.userStats(userId), JSON.stringify({ ...stats, dailyQuests: undefined }));
+  return { xpAwarded: xpBonus, newLevel };
+}
+
+export async function deleteAccountCompletely(
+  account: StoredAccount,
+  sessionToken?: string,
+): Promise<void> {
+  const dateKey = getUtcDateKey();
+  const pipeline = redis.pipeline();
+  pipeline.del(KEYS.userByName(account.username));
+  pipeline.del(KEYS.userProfile(account.id));
+  pipeline.del(KEYS.userStats(account.id));
+  pipeline.del(KEYS.userHistory(account.id));
+  pipeline.del(KEYS.userQuests(account.id, dateKey));
+  pipeline.del(KEYS.activeRoom(account.id));
+  pipeline.zrem(KEYS.leaderboardWins, account.id);
+  if (sessionToken) {
+    pipeline.del(KEYS.session(sessionToken));
+  }
+  await pipeline.exec();
+}
+
 export async function loadServerPolicyOverride(): Promise<ServerPolicyOverride> {
   const raw = await redis.get(KEYS.serverPolicy);
   if (!raw) return {};

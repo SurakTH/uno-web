@@ -5,6 +5,7 @@ import {
   CARD_COLORS,
   catchUno,
   chooseSwapTarget,
+  chooseTarget4,
   chooseWildColor,
   clampRules,
   decideBotMove,
@@ -41,9 +42,11 @@ import type {
   TauntBurst,
 } from '@uno/shared';
 import { config, getEffectivePolicy } from './config.js';
+import { maybeEmitBotBanter } from './botBanter.js';
 import {
   addPublicRoom,
   appendMatchHistory,
+  awardSpectatorPredictionXp,
   deleteRoom,
   getUserActiveRoom,
   listAllRoomCodes,
@@ -474,6 +477,8 @@ export class RoomManager {
     if (room.rules.gameMode === 'team2v2' && winningTeam) {
       room.teamScores = room.teamScores ?? { A: 0, B: 0 };
       room.teamScores[winningTeam] += pts;
+      room.teamSeriesWins = room.teamSeriesWins ?? { A: 0, B: 0 };
+      room.teamSeriesWins[winningTeam] += 1;
       for (const p of room.players) {
         if (p.team === winningTeam) {
           p.wins = (p.wins ?? 0) + 1;
@@ -482,14 +487,55 @@ export class RoomManager {
       }
       if (room.rules.targetScore > 0 && room.teamScores[winningTeam] >= room.rules.targetScore) {
         room.matchWinnerTeam = winningTeam;
+      } else if (
+        room.rules.seriesTargetWins &&
+        room.rules.seriesTargetWins > 0 &&
+        room.teamSeriesWins[winningTeam] >= room.rules.seriesTargetWins
+      ) {
+        room.matchWinnerTeam = winningTeam;
       }
     } else if (winner) {
       winner.wins = (winner.wins ?? 0) + 1;
       winner.score = (winner.score ?? 0) + pts;
+      room.seriesWins = room.seriesWins ?? {};
+      room.seriesWins[winner.id] = (room.seriesWins[winner.id] ?? 0) + 1;
       if (room.rules.targetScore > 0 && winner.score >= room.rules.targetScore) {
+        room.matchWinnerId = winner.id;
+      } else if (
+        room.rules.seriesTargetWins &&
+        room.rules.seriesTargetWins > 0 &&
+        room.seriesWins[winner.id] >= room.rules.seriesTargetWins
+      ) {
         room.matchWinnerId = winner.id;
       }
     }
+
+    if (winner && (winner.isBot || winner.botControlled)) {
+      maybeEmitBotBanter(this.io, room, winner.id, 'bot_won');
+    }
+
+    // Evaluate Spectator Predictions (+30 XP for registered accounts)
+    const predictionWinners: Array<{ userId: string; displayName: string; xpAwarded: number }> = [];
+    for (const spec of room.spectators) {
+      if (!spec.predictedWinnerId) continue;
+      const target = room.players.find((p) => p.id === spec.predictedWinnerId);
+      const isCorrect =
+        room.rules.gameMode === 'team2v2' && winningTeam
+          ? target?.team === winningTeam
+          : spec.predictedWinnerId === winner?.id;
+      if (!isCorrect) continue;
+      let xpAwarded = 0;
+      if (!spec.id.startsWith('guest_')) {
+        const xpRes = await awardSpectatorPredictionXp(spec.id, 30).catch(() => null);
+        xpAwarded = xpRes?.xpAwarded ?? 0;
+      }
+      predictionWinners.push({
+        userId: spec.id,
+        displayName: spec.displayName,
+        xpAwarded,
+      });
+    }
+    room.roundPredictionWinners = predictionWinners;
 
     // Persist stats, achievements, XP & daily quests for registered human accounts
     const unlockedByUser: Record<string, AchievementId[]> = {};
@@ -531,6 +577,16 @@ export class RoomManager {
           if (xpSummary) {
             xpByUser[p.id] = xpSummary;
           }
+          const seriesLabel =
+            room.rules.seriesTargetWins === 2
+              ? 'Bo3'
+              : room.rules.seriesTargetWins === 3
+                ? 'Bo5'
+                : undefined;
+          const durationSec =
+            room.game?.startedAtMs && room.game?.finishedAtMs
+              ? Math.max(1, Math.round((room.game.finishedAtMs - room.game.startedAtMs) / 1000))
+              : undefined;
           const historyEntry: MatchHistoryEntry = {
             id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             timestamp: Date.now(),
@@ -538,9 +594,14 @@ export class RoomManager {
             mode: room.rules.gameMode,
             noMercy: room.rules.noMercyMode,
             chaos: room.rules.chaosMode,
+            flipMode: Boolean(room.rules.flipMode),
+            seriesLabel,
             points: didWin ? pts : 0,
             playerCount: room.players.length,
             winnerName: winner?.displayName ?? '',
+            durationSec,
+            totalTurns: room.game?.turnSeq,
+            timelineSummary: (room.game?.timelineEvents ?? []).slice(-8),
           };
           await appendMatchHistory(p.id, historyEntry).catch(() => undefined);
         }),
@@ -734,6 +795,7 @@ export class RoomManager {
           room.players = unoRes.players;
           room.game = unoRes.game;
           this.pushLog(room, unoRes.log);
+          maybeEmitBotBanter(this.io, room, current.id, 'bot_uno');
         }
         res = playCard(
           room.players,
@@ -749,10 +811,14 @@ export class RoomManager {
           room.players = unoRes.players;
           room.game = unoRes.game;
           this.pushLog(room, unoRes.log);
+          maybeEmitBotBanter(this.io, room, current.id, 'bot_uno');
         }
         res = playCards(room.players, room.game, room.rules, current.id, decision.cardIds);
       } else if (decision.type === 'draw_card') {
         res = drawCard(room.players, room.game, room.rules, current.id);
+        if (res.log?.key === 'drew_penalty' && Number(res.log.params?.count ?? 0) >= 4) {
+          maybeEmitBotBanter(this.io, room, current.id, 'bot_hit_heavy');
+        }
       } else if (decision.type === 'pass_turn') {
         res = passTurn(room.players, room.game, room.rules, current.id);
       } else if (decision.type === 'choose_color') {
@@ -765,6 +831,17 @@ export class RoomManager {
           current.id,
           decision.targetPlayerId,
         );
+      } else if (decision.type === 'choose_target4') {
+        res = chooseTarget4(
+          room.players,
+          room.game,
+          room.rules,
+          current.id,
+          decision.color,
+          decision.targetPlayerId,
+        );
+        maybeEmitBotBanter(this.io, room, current.id, 'bot_dealt_heavy');
+        maybeEmitBotBanter(this.io, room, decision.targetPlayerId, 'bot_hit_heavy');
       } else {
         res = respondToWild4(room.players, room.game, room.rules, current.id, decision.action);
       }
@@ -1462,6 +1539,19 @@ export class RoomManager {
 
     for (const s of room.spectators) {
       s.cheeredPlayerId = null;
+      s.predictedWinnerId = null;
+    }
+
+    room.roundNumber = 1;
+    room.teamScores = { A: 0, B: 0 };
+    room.seriesWins = {};
+    room.teamSeriesWins = { A: 0, B: 0 };
+    room.matchWinnerId = null;
+    room.matchWinnerTeam = null;
+    room.roundPredictionWinners = [];
+    for (const p of room.players) {
+      p.wins = 0;
+      p.score = 0;
     }
 
     const res = startNewGame(room.players, room.rules);
@@ -1500,20 +1590,27 @@ export class RoomManager {
     this.promoteQueuedSpectators(room);
     if (room.players.length < 2) throw new Error('NEED_TWO_PLAYERS');
 
-    if (room.matchWinnerId || room.matchWinnerTeam) {
+    const isSeriesOrScoreActive =
+      room.rules.targetScore > 0 || (room.rules.seriesTargetWins ?? 0) > 0;
+    if (room.matchWinnerId || room.matchWinnerTeam || !isSeriesOrScoreActive) {
       room.roundNumber = 1;
       room.teamScores = { A: 0, B: 0 };
+      room.seriesWins = {};
+      room.teamSeriesWins = { A: 0, B: 0 };
       room.matchWinnerId = null;
       room.matchWinnerTeam = null;
       for (const p of room.players) {
+        p.wins = 0;
         p.score = 0;
       }
     } else {
       room.roundNumber = (room.roundNumber ?? 1) + 1;
     }
 
+    room.roundPredictionWinners = [];
     for (const s of room.spectators) {
       s.cheeredPlayerId = null;
+      s.predictedWinnerId = null;
     }
 
     const res = startNewGame(room.players, room.rules);
@@ -1537,8 +1634,11 @@ export class RoomManager {
     room.game = null;
     room.roundNumber = 1;
     room.teamScores = { A: 0, B: 0 };
+    room.seriesWins = {};
+    room.teamSeriesWins = { A: 0, B: 0 };
     room.matchWinnerId = null;
     room.matchWinnerTeam = null;
+    room.roundPredictionWinners = [];
     room.roundUnlockedByUser = {};
     room.kickedIds = [];
     for (const p of room.players) {
@@ -1651,6 +1751,27 @@ export class RoomManager {
     }
     spec.cheeredPlayerId = targetPlayerId;
     await this.persistAndBroadcast(room, targetPlayerId ? 'emote' : undefined);
+  }
+
+  async spectatorPredict(socket: IOSocket, targetPlayerId: string): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    if (room.status !== 'playing' || !room.game || room.game.phase === 'finished') {
+      throw new Error('Game not active');
+    }
+    const spec = room.spectators.find((s) => s.id === user.id);
+    if (!spec) throw new Error('Only spectators can predict');
+    if (room.game.predictionsLocked) {
+      throw new Error('PREDICTIONS_LOCKED');
+    }
+    if (spec.predictedWinnerId) {
+      throw new Error('ALREADY_PREDICTED');
+    }
+    const target = room.players.find((p) => p.id === targetPlayerId && !p.eliminated);
+    if (!target) {
+      throw new Error('Target player not found');
+    }
+    spec.predictedWinnerId = targetPlayerId;
+    await this.persistAndBroadcast(room);
   }
 
   async togglePause(socket: IOSocket): Promise<void> {
@@ -1795,6 +1916,54 @@ export class RoomManager {
     room.game = res.game;
     this.pushLog(room, res.log);
     await this.persistAndBroadcast(room, res.sfx);
+    this.scheduleTurnAndBots(room);
+  }
+
+  async chooseTarget4Action(
+    socket: IOSocket,
+    color: CardColor,
+    targetPlayerId: string,
+  ): Promise<void> {
+    const { user, room } = this.requireContext(socket);
+    if (room.status !== 'playing' || !room.game) throw new Error('Game not active');
+    if (room.game.paused) throw new Error('GAME_PAUSED');
+
+    const res = chooseTarget4(room.players, room.game, room.rules, user.id, color, targetPlayerId);
+    room.players = res.players;
+    room.game = res.game;
+    this.pushLog(room, res.log);
+    maybeEmitBotBanter(this.io, room, targetPlayerId, 'bot_hit_heavy');
+    await this.handleRoundFinished(room);
+    await this.persistAndBroadcast(room, res.sfx);
+    this.scheduleTurnAndBots(room);
+  }
+
+  async handleAccountDeleted(userId: string): Promise<void> {
+    const code = await getUserActiveRoom(userId);
+    if (!code) return;
+    const room = await this.getOrLoadRoom(code);
+    if (!room) return;
+
+    room.spectators = room.spectators.filter((s) => s.id !== userId);
+    if (room.status === 'lobby' || room.status === 'finished') {
+      room.players = room.players.filter((p) => p.id !== userId);
+      if (room.players.filter((p) => !p.isBot).length === 0) {
+        await this.forceDestroyRoom(room, 'HOST_CLOSED');
+        return;
+      }
+      if (!room.players.some((p) => p.isHost && !p.isBot)) {
+        const nextHost = room.players.find((p) => !p.isBot);
+        if (nextHost) nextHost.isHost = true;
+      }
+    } else {
+      const seat = room.players.find((p) => p.id === userId);
+      if (seat) {
+        seat.connected = false;
+        seat.botControlled = true;
+      }
+    }
+    this.reconcileRoomPresence(room);
+    await this.persistAndBroadcast(room);
     this.scheduleTurnAndBots(room);
   }
 

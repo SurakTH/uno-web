@@ -132,6 +132,35 @@ export function useAuth() {
     setActiveRoomCode(null);
   }, [serverConfig.allowGuestPlay]);
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      await authApi.changePassword({ currentPassword, newPassword });
+    },
+    [],
+  );
+
+  const deleteAccount = useCallback(
+    async (password: string) => {
+      await authApi.deleteAccount({ password });
+      disconnectSocket();
+      setStoredToken(null);
+      if (!serverConfig.allowGuestPlay) {
+        setUser(null);
+        setToken(null);
+        setActiveRoomCode(null);
+        return;
+      }
+      const guest = await authApi.createGuest();
+      if (guest.token) {
+        setStoredToken(guest.token);
+        setToken(guest.token);
+      }
+      setUser(guest.user);
+      setActiveRoomCode(null);
+    },
+    [serverConfig.allowGuestPlay],
+  );
+
   return {
     token,
     user,
@@ -143,6 +172,8 @@ export function useAuth() {
     login,
     register,
     updateProfile,
+    changePassword,
+    deleteAccount,
     logout,
   };
 }

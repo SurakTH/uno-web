@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -21,10 +21,13 @@ import {
 import type { AuthUser, AvatarFrameId, CardBackSkin, LeaderboardEntry, PublicRoomSummary, ServerPublicConfig } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { roomsApi } from '../lib/api.ts';
-import { AccountView } from './AccountView.tsx';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
 import { UnoCard } from './UnoCard.tsx';
+
+const AccountView = lazy(() =>
+  import('./AccountView.tsx').then((m) => ({ default: m.AccountView })),
+);
 
 export type HomeTab = 'play' | 'rooms' | 'leaderboard' | 'account';
 
@@ -55,6 +58,8 @@ interface HomeViewProps {
     avatar?: string;
     cardBack?: CardBackSkin;
   }) => Promise<unknown>;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  onDeleteAccount: (password: string) => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
@@ -74,6 +79,8 @@ export function HomeView({
   onUpdateProfile,
   onLogin,
   onRegister,
+  onChangePassword,
+  onDeleteAccount,
   onLogout,
 }: HomeViewProps) {
   const { t } = useI18n();
@@ -707,14 +714,24 @@ export function HomeView({
 
         {/* TAB 4: DEDICATED ACCOUNT PAGE */}
         {activeTab === 'account' && (
-          <AccountView
-            user={user}
-            allowAvatarUpload={serverConfig.allowAvatarUpload}
-            onUpdateProfile={onUpdateProfile}
-            onLogin={onLogin}
-            onRegister={onRegister}
-            onLogout={onLogout}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-3xl border border-white/15 bg-[#10131e]/80 py-16 text-center text-sm text-slate-300">
+                ...
+              </div>
+            }
+          >
+            <AccountView
+              user={user}
+              allowAvatarUpload={serverConfig.allowAvatarUpload}
+              onUpdateProfile={onUpdateProfile}
+              onLogin={onLogin}
+              onRegister={onRegister}
+              onChangePassword={onChangePassword}
+              onDeleteAccount={onDeleteAccount}
+              onLogout={onLogout}
+            />
+          </Suspense>
         )}
       </main>
 

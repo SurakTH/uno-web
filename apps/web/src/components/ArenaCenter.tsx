@@ -60,6 +60,7 @@ const BURST_KEYS = new Set([
   'played_wild5',
   'played_wild6',
   'played_wild10',
+  'played_wild_target4',
   'player_eliminated',
   'played_combo',
   'played_jump_in',
@@ -77,6 +78,7 @@ const SHAKE_KEYS = new Set([
   'played_wild4',
   'played_wild6',
   'played_wild10',
+  'played_wild_target4',
   'player_eliminated',
   'caught_uno',
   'challenge_lost',
@@ -226,6 +228,8 @@ export function ArenaCenter({
                 ? `ALL ×${summary.params?.count ?? 1}!`
                 : summary.key === 'played_wild4' || summary.key === 'played_wild6' || summary.key === 'played_wild10'
                   ? `+${summary.params?.total ?? 4}!`
+                  : summary.key === 'played_wild_target4'
+                    ? '🎯 +4!'
                   : summary.key === 'player_eliminated'
                     ? '💀 KO 25+!'
                     : summary.key === 'played_zero_rotate'
@@ -314,17 +318,37 @@ export function ArenaCenter({
           )}
 
           <div
-            className={`${drawPromptActive ? 'animate-pulse rounded-xl ring-4 ring-[#ffe55c]/80' : ''} ${
+            className={`relative ${drawPromptActive ? 'animate-pulse rounded-xl ring-4 ring-[#ffe55c]/80' : ''} ${
               isShuffling ? 'animate-deck-shuffle' : ''
             }`}
           >
-            <UnoCard
-              faceDown
-              size="md"
-              stackDepth
-              onClick={canDraw ? onDrawCard : undefined}
-              disabled={!canDraw}
-            />
+            {game.drawPileTopOpposite ? (
+              <>
+                <UnoCard
+                  card={{
+                    id: 'draw_opp_top',
+                    color: game.drawPileTopOpposite.color,
+                    value: game.drawPileTopOpposite.value,
+                  }}
+                  darkSide={!darkSide}
+                  size="md"
+                  stackDepth
+                  onClick={canDraw ? onDrawCard : undefined}
+                  disabled={!canDraw}
+                />
+                <span className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full border border-white/60 bg-black/85 px-1.5 py-0.5 text-[9px] font-black text-[#28d4f0] shadow whitespace-nowrap">
+                  👁 {t('flipDrawPileNext')}
+                </span>
+              </>
+            ) : (
+              <UnoCard
+                faceDown
+                size="md"
+                stackDepth
+                onClick={canDraw ? onDrawCard : undefined}
+                disabled={!canDraw}
+              />
+            )}
           </div>
 
           {isShuffling && (

@@ -2,16 +2,20 @@ import { useState } from 'react';
 import { Award, Crown, Download, RotateCcw, Trophy } from 'lucide-react';
 import type {
   AchievementId,
+  HandHistoryPoint,
   MatchAward,
   MatchHighlights,
+  MatchTimelineEvent,
   RoundXpSummary,
   SanitizedPlayerSeat,
+  SeriesTargetWins,
   TargetScore,
 } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { downloadVictoryCard, generateVictoryCardBlob } from '../lib/victoryCard.ts';
 import { ACHIEVEMENTS_LIST } from './achievementsMeta.ts';
 import { AvatarPortrait } from './AvatarPortrait.tsx';
+import { MatchReplayChart } from './MatchReplayChart.tsx';
 
 interface WinnerModalProps {
   open: boolean;
@@ -20,11 +24,16 @@ interface WinnerModalProps {
   lastRoundPoints: number;
   roundNumber: number;
   targetScore: TargetScore;
+  seriesTargetWins?: SeriesTargetWins;
   teamScores: { A: number; B: number };
+  teamSeriesWins?: { A: number; B: number };
   matchWinnerId: string | null;
   matchWinnerTeam: 'A' | 'B' | null;
   matchAwards?: MatchAward[];
   matchHighlights?: MatchHighlights | null;
+  handHistory?: HandHistoryPoint[];
+  timelineEvents?: MatchTimelineEvent[];
+  myPredictionResult?: { correct: boolean; xpAwarded: number } | null;
   roundXp?: RoundXpSummary | null;
   newlyUnlocked?: AchievementId[];
   gameMode: 'ffa' | 'team2v2';
@@ -53,11 +62,16 @@ export function WinnerModal({
   lastRoundPoints,
   roundNumber,
   targetScore,
+  seriesTargetWins = 0,
   teamScores,
+  teamSeriesWins,
   matchWinnerId,
   matchWinnerTeam,
   matchAwards = [],
   matchHighlights = null,
+  handHistory = [],
+  timelineEvents = [],
+  myPredictionResult = null,
   roundXp = null,
   newlyUnlocked = [],
   gameMode,
@@ -90,9 +104,15 @@ export function WinnerModal({
     }
   };
 
-  const isMatchOver = targetScore === 0 || Boolean(matchWinnerId || matchWinnerTeam);
+  const isSeriesMode = seriesTargetWins === 2 || seriesTargetWins === 3;
+  const bestOf = seriesTargetWins === 3 ? 5 : 3;
+  const isMatchOver = (targetScore === 0 && !isSeriesMode) || Boolean(matchWinnerId || matchWinnerTeam);
   const sorted = [...players].sort((a, b) =>
-    targetScore > 0 ? b.score - a.score : a.cardCount - b.cardCount,
+    isSeriesMode
+      ? (b.seriesWins ?? 0) - (a.seriesWins ?? 0)
+      : targetScore > 0
+        ? b.score - a.score
+        : a.cardCount - b.cardCount,
   );
 
   return (
@@ -118,9 +138,17 @@ export function WinnerModal({
           {isMatchOver && targetScore > 0 ? <Crown className="h-8 w-8" /> : <Trophy className="h-8 w-8" />}
         </div>
 
-        {targetScore > 0 && (
+        {(targetScore > 0 || isSeriesMode) && (
           <div className="mb-1 text-xs font-bold text-[#28d4f0]">
-            {isMatchOver ? t('matchChampion') : t('roundLabel', { round: roundNumber })}
+            {isSeriesMode && isMatchOver
+              ? t('seriesChampionTitle', { bestOf })
+              : isMatchOver
+                ? t('matchChampion')
+                : `${t('roundLabel', { round: roundNumber })}${
+                    isSeriesMode && teamSeriesWins && gameMode === 'team2v2'
+                      ? ` • ${teamSeriesWins.A}–${teamSeriesWins.B}`
+                      : ''
+                  }`}
           </div>
         )}
 
@@ -295,6 +323,28 @@ export function WinnerModal({
           </div>
         )}
 
+        {/* Spectator Prediction Result */}
+        {myPredictionResult && (
+          <div
+            className={`mt-4 rounded-2xl border p-3 text-xs font-bold ${
+              myPredictionResult.correct
+                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                : 'border-white/15 bg-white/5 text-slate-300'
+            }`}
+          >
+            {myPredictionResult.correct
+              ? t('spectatorPredictCorrect', { name: winner.displayName, xp: myPredictionResult.xpAwarded })
+              : t('spectatorPredictWrong')}
+          </div>
+        )}
+
+        {/* Match Replay Chart & Turning Points */}
+        <MatchReplayChart
+          players={players}
+          handHistory={handHistory}
+          timelineEvents={timelineEvents}
+        />
+
         {/* Fun Post-Match Awards */}
         {matchAwards.length > 0 && (
           <div className="mt-4 text-left">
@@ -341,10 +391,12 @@ export function WinnerModal({
                 <RotateCcw className="h-4 w-4" />
                 <span>
                   {isMatchOver
-                    ? targetScore > 0
+                    ? targetScore > 0 || isSeriesMode
                       ? t('newMatchBtn')
                       : t('rematchBtn')
-                    : t('nextRoundBtn')}
+                    : isSeriesMode
+                      ? t('nextSeriesRoundBtn')
+                      : t('nextRoundBtn')}
                 </span>
               </button>
               <button

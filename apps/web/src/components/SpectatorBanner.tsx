@@ -1,4 +1,4 @@
-import { Eye, Megaphone } from 'lucide-react';
+import { Eye, Lock, Megaphone, Sparkles } from 'lucide-react';
 import type { SanitizedPlayerSeat } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 
@@ -6,19 +6,28 @@ interface SpectatorBannerProps {
   wantsToJoinNext: boolean;
   players: SanitizedPlayerSeat[];
   cheeredPlayerId: string | null;
+  myPredictedWinnerId?: string | null;
+  predictionsLocked?: boolean;
   onToggleQueue: (wants: boolean) => void;
   onCheerPlayer: (targetPlayerId: string | null) => void;
+  onPredictWinner?: (targetPlayerId: string) => void;
 }
 
 export function SpectatorBanner({
   wantsToJoinNext,
   players,
   cheeredPlayerId,
+  myPredictedWinnerId = null,
+  predictionsLocked = false,
   onToggleQueue,
   onCheerPlayer,
+  onPredictWinner,
 }: SpectatorBannerProps) {
   const { t } = useI18n();
   const activePlayers = players.filter((p) => !p.eliminated);
+  const predictedPlayer = myPredictedWinnerId
+    ? players.find((p) => p.id === myPredictedWinnerId)
+    : null;
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 rounded-2xl border-2 border-white/40 bg-[#10131e]/90 px-4 py-2.5 text-sm shadow-xl backdrop-blur-md">
@@ -64,6 +73,37 @@ export function SpectatorBanner({
           );
         })}
       </div>
+
+      {/* Spectator Winner Prediction (+30 XP) */}
+      {onPredictWinner && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2 text-xs">
+          <span className="flex items-center gap-1 font-bold text-[#28d4f0]">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>{t('spectatorPredictTitle')}</span>
+          </span>
+          {predictedPlayer ? (
+            <span className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-200">
+              ✅ {t('spectatorPredictedFor', { name: predictedPlayer.displayName })}
+            </span>
+          ) : predictionsLocked ? (
+            <span className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200">
+              <Lock className="h-3 w-3" />
+              <span>{t('spectatorPredictLocked')}</span>
+            </span>
+          ) : (
+            activePlayers.map((p) => (
+              <button
+                key={`pred_${p.id}`}
+                type="button"
+                onClick={() => onPredictWinner(p.id)}
+                className="rounded-lg border border-[#28d4f0]/40 bg-[#28d4f0]/15 px-2.5 py-1 text-xs font-bold text-[#28d4f0] transition-colors hover:bg-[#28d4f0] hover:text-[#0b0d12]"
+              >
+                {p.displayName}
+              </button>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -20,9 +20,16 @@ All authenticated routes accept `Authorization: Bearer <token>`.
 | `POST` | `/api/auth/register` | Public | Registers a member account (30d session); accepts optional `avatar` and `cardBack` |
 | `POST` | `/api/auth/login` | Public | Authenticates member and returns `activeRoomCode` if currently seated |
 | `GET` | `/api/auth/me` | Bearer | Returns current `user` (with `stats` + `achievements`) and `activeRoomCode` |
-| `PATCH` | `/api/auth/profile` | Bearer | Updates `displayName`, `avatar`, and `cardBack`; syncs live to active room |
-| `GET` | `/api/auth/history` | Bearer | Returns last 10 `MatchHistoryEntry` records for member accounts |
+| `PATCH` | `/api/auth/profile` | Bearer | Updates `displayName`, `avatar`, `avatarFrame` (members), and `cardBack`; preserves `stats` & `isAdmin` and syncs live to active room |
+| `POST` | `/api/auth/change-password` | Bearer | Verifies `currentPassword` and updates password for registered members |
+| `DELETE` | `/api/auth/account` | Bearer | Verifies `password`, removes member from active room, and permanently deletes profile, stats, history & session |
+| `GET` | `/api/auth/history` | Bearer | Returns last 10 `MatchHistoryEntry` records (with `durationSec`, `totalTurns`, `timelineSummary`) |
 | `POST` | `/api/auth/logout` | Bearer | Invalidates current Bearer session |
+
+### Rate Limiting
+* **Auth endpoints** (`/login`, `/register`, `/change-password`, `/account`): 15 req/min per IP (`429 RATE_LIMITED`).
+* **Guest creation** (`/guest`): 30 req/min per IP.
+* **General API** (`/api/*`, excluding `/health` & `/version`): 120 req/min per IP.
 
 ### Custom Avatar Upload Constraints
 * **Allowed for**: Registered member accounts only (`!user.isGuest`). Guests receive `403 ACCOUNT_REQUIRED_FOR_AVATAR`.
@@ -62,6 +69,7 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | `room:kick_midgame` | `{ targetPlayerId }` | Host (Playing) | Kick human mid-game; bot takes over seat |
 | `spectator:queue_next` | `{ wantsToJoin }` | Spectator | Queue for next round |
 | `spectator:cheer` | `{ targetPlayerId }` | Spectator | Cheer a player live (`cheerCounts`) |
+| `spectator:predict` | `{ targetPlayerId }` | Spectator | Predict round winner once before any player reaches `<= 2` cards (+30 XP if correct) |
 | `game:play_card` | `{ cardId, chosenColor? }` | Active Player | Play a single card |
 | `game:play_cards` | `{ cardIds, chosenColor? }` | Active Player | Play Smart Combo number cards |
 | `game:jump_in` | `{ cardId }` | Out-of-turn | Jump-In with exact color+value match |
@@ -70,6 +78,7 @@ Connect with `io(url, { auth: { token } })`. Events with callbacks return `{ ok:
 | `game:pass_turn` | — | Active Player | Pass after drawing non-chosen playable card |
 | `game:choose_color` | `{ color }` | Active Player | Resolve Wild color prompt |
 | `game:choose_swap` | `{ targetPlayerId }` | Active Player | Resolve `7` swap target |
+| `game:choose_target4` | `{ color, targetPlayerId }` | Active Player | Resolve `Wild Target +4` color and victim |
 | `game:wild4_response` | `{ action }` | Victim | `'accept'` or `'challenge'` Wild +4 |
 | `game:call_uno` | — | Player | Call UNO (2 cards on turn, or 1 card) |
 | `game:catch_uno` | `{ targetPlayerId }` | Any Player | Catch vulnerable player (+2 penalty) |

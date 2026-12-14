@@ -137,6 +137,10 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
     wrap(cb, () => manager.cheerPlayer(socket, payload.targetPlayerId));
   });
 
+  socket.on('spectator:predict', (payload, cb) => {
+    wrap(cb, () => manager.spectatorPredict(socket, payload.targetPlayerId));
+  });
+
   socket.on('game:play_card', (payload, cb) => {
     wrap(cb, () => manager.playCardAction(socket, payload.cardId, payload.chosenColor));
   });
@@ -167,6 +171,10 @@ export function attachSocketHandlers(_io: IOServer, manager: RoomManager, socket
 
   socket.on('game:choose_swap', (payload, cb) => {
     wrap(cb, () => manager.chooseSwapAction(socket, payload.targetPlayerId));
+  });
+
+  socket.on('game:choose_target4', (payload, cb) => {
+    wrap(cb, () => manager.chooseTarget4Action(socket, payload.color, payload.targetPlayerId));
   });
 
   socket.on('game:wild4_response', (payload, cb) => {

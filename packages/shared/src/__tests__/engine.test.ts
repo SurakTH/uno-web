@@ -4,6 +4,7 @@ import {
   callUno,
   catchUno,
   chooseSwapTarget,
+  chooseTarget4,
   chooseWildColor,
   clampRules,
   computeLevelInfo,
@@ -621,5 +622,92 @@ describe('UNO engine rules', () => {
     const q2 = getDailyQuestDefs('2026-12-14');
     expect(q1).toHaveLength(3);
     expect(q1.map((q) => q.id)).toEqual(q2.map((q) => q.id));
+  });
+
+  it('supports Wild Target +4 (picks color + targets any opponent without skipping)', () => {
+    const deckWithTarget = createUnoDeck(false, false, Math.random, true);
+    expect(deckWithTarget).toHaveLength(110);
+    expect(deckWithTarget.filter((c) => c.value === 'wild_target4')).toHaveLength(2);
+
+    const players = makePlayers(3);
+    const rules: HouseRules = { ...DEFAULT_HOUSE_RULES, wildTarget4: true };
+    const base = startNewGame(players, rules);
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    base.players[0].hand = [card('wt4', 'wild', 'wild_target4'), card('r1', 'red', '1')];
+    const p3Before = base.players[2].hand.length;
+
+    const played = playCard(base.players, base.game, rules, 'p1', 'wt4');
+    expect(played.game.phase).toBe('awaiting_target4');
+
+    const targeted = chooseTarget4(played.players, played.game, rules, 'p1', 'blue', 'p3');
+    expect(targeted.game.phase).toBe('playing');
+    expect(targeted.game.activeColor).toBe('blue');
+    // p3 drew 4 cards, and turn still advances normally from p1 (0) -> p2 (1)
+    expect(targeted.players[2].hand).toHaveLength(p3Before + 4);
+    expect(targeted.game.currentPlayerIndex).toBe(1);
+    expect(targeted.game.pendingDraw).toBe(0);
+    expect(targeted.game.timelineEvents?.some((e) => e.kind === 'target4')).toBe(true);
+  });
+
+  it('exposes oppositeCards and drawPileTopOpposite in UNO Flip! while stripping alt from own hand', () => {
+    const players = makePlayers(2);
+    const flipRules: HouseRules = {
+      ...DEFAULT_HOUSE_RULES,
+      flipMode: true,
+      flipShowOppositeSide: true,
+    };
+    const base = startNewGame(players, flipRules);
+    const room: RoomState = {
+      code: 'FLPOPP',
+      status: 'playing',
+      rules: flipRules,
+      players: base.players,
+      spectators: [],
+      game: base.game,
+      chat: [],
+      eventLog: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    const p1View = sanitizeRoomForViewer(room, 'p1');
+    expect(p1View.myHand.every((c) => c.alt === undefined)).toBe(true);
+    expect(p1View.players[0].oppositeCards).toBeUndefined();
+    expect(p1View.players[1].oppositeCards).toHaveLength(base.players[1].hand.length);
+    expect(p1View.game?.drawPileTopOpposite).toBeTruthy();
+
+    // When toggle disabled, opposite side is hidden
+    const hiddenRoom: RoomState = {
+      ...room,
+      rules: { ...flipRules, flipShowOppositeSide: false },
+    };
+    const hiddenView = sanitizeRoomForViewer(hiddenRoom, 'p1');
+    expect(hiddenView.players[1].oppositeCards).toBeUndefined();
+    expect(hiddenView.game?.drawPileTopOpposite).toBeNull();
+  });
+
+  it('enforces seriesTargetWins mutual exclusion with targetScore and tracks handHistory + predictionsLocked', () => {
+    const bo3 = clampRules({ seriesTargetWins: 2, targetScore: 500 });
+    expect(bo3.seriesTargetWins).toBe(2);
+    expect(bo3.targetScore).toBe(0);
+
+    const pts = clampRules({ targetScore: 300 }, bo3);
+    expect(pts.targetScore).toBe(300);
+    expect(pts.seriesTargetWins).toBe(0);
+
+    const players = makePlayers(2);
+    const rules = clampRules({ ...DEFAULT_HOUSE_RULES, seriesTargetWins: 2 });
+    const base = startNewGame(players, rules);
+    expect(base.game.handHistory).toHaveLength(1);
+    expect(base.game.predictionsLocked).toBe(false);
+
+    // Drop p1 to 2 cards -> predictionsLocked becomes true
+    base.game.discardPile = [card('top', 'red', '5')];
+    base.game.activeColor = 'red';
+    base.players[0].hand = [card('r1', 'red', '1'), card('r2', 'red', '2'), card('r3', 'red', '3')];
+    const afterPlay = playCard(base.players, base.game, rules, 'p1', 'r1');
+    expect(afterPlay.game.predictionsLocked).toBe(true);
+    expect((afterPlay.game.handHistory?.length ?? 0)).toBeGreaterThanOrEqual(2);
   });
 });

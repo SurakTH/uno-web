@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { CardColor, SanitizedPlayerSeat } from '@uno/shared';
 import { useI18n } from '../i18n/index.tsx';
 import { usePreferences } from '../lib/preferences.tsx';
@@ -240,6 +241,114 @@ export function TakenOverModal({ open, onBackHome }: TakenOverModalProps) {
           className="mt-5 w-full rounded-xl border-2 border-white bg-gradient-to-r from-[#ffbe3d] to-[#f97316] py-2.5 font-display font-black text-[#0b0d12]"
         >
           {t('backHomeBtn')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface Target4ModalProps {
+  open: boolean;
+  darkSide?: boolean;
+  bannedColor?: CardColor;
+  opponents: SanitizedPlayerSeat[];
+  onConfirm: (color: CardColor, targetPlayerId: string) => void;
+}
+
+export function Target4Modal({
+  open,
+  darkSide = false,
+  bannedColor,
+  opponents,
+  onConfirm,
+}: Target4ModalProps) {
+  const { t } = useI18n();
+  const [selectedColor, setSelectedColor] = useState<CardColor | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<string | null>(null);
+
+  if (!open) return null;
+  const wheel = darkSide ? DARK_WILD_COLORS : WILD_COLORS;
+  const activeColor = selectedColor && selectedColor !== bannedColor ? selectedColor : null;
+  const effectiveTarget =
+    selectedTarget && opponents.some((o) => o.id === selectedTarget)
+      ? selectedTarget
+      : opponents[0]?.id ?? null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border-2 border-[#ffbe3d]/60 bg-[#10131e]/95 p-5 text-center shadow-2xl">
+        <h3 className="font-display text-xl font-black text-[#ffbe3d]">
+          {t('chooseTarget4Title')}
+        </h3>
+
+        <div className="mt-4 text-left">
+          <div className="mb-2 text-xs font-bold text-slate-300">{t('chooseTarget4Step1')}</div>
+          <div className="grid grid-cols-4 gap-2">
+            {wheel.map((item) => {
+              const disabled = item.color === bannedColor;
+              const picked = activeColor === item.color;
+              return (
+                <button
+                  key={item.color}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setSelectedColor(item.color)}
+                  className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border-2 font-display text-xs font-black transition-transform ${
+                    item.bg
+                  } ${picked ? 'scale-105 border-white ring-2 ring-[#ffbe3d]' : 'border-white/50 opacity-85'} ${
+                    disabled ? 'cursor-not-allowed opacity-30' : ''
+                  }`}
+                >
+                  <span>{item.shape}</span>
+                  <span>{t(item.labelKey)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-4 text-left">
+          <div className="mb-2 text-xs font-bold text-slate-300">{t('chooseTarget4Step2')}</div>
+          <div className="space-y-2">
+            {opponents.map((opp) => {
+              const picked = effectiveTarget === opp.id;
+              return (
+                <button
+                  key={opp.id}
+                  type="button"
+                  onClick={() => setSelectedTarget(opp.id)}
+                  className={`flex min-h-[48px] w-full items-center justify-between rounded-2xl border-2 px-3.5 py-2 transition-colors ${
+                    picked
+                      ? 'border-[#ffbe3d] bg-[#ffbe3d]/20'
+                      : 'border-white/20 bg-white/5 hover:border-white/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <AvatarPortrait avatar={opp.avatar} frame={opp.avatarFrame} size="xs" />
+                    <span className="font-bold text-white">{opp.displayName}</span>
+                  </div>
+                  <span className="rounded-lg bg-black/50 px-2.5 py-1 font-display text-xs font-black text-[#ffbe3d] tabular-nums">
+                    {opp.cardCount} {t('cardsUnit')}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={!activeColor || !effectiveTarget}
+          onClick={() => {
+            if (activeColor && effectiveTarget) {
+              onConfirm(activeColor, effectiveTarget);
+              setSelectedColor(null);
+              setSelectedTarget(null);
+            }
+          }}
+          className="mt-5 min-h-[48px] w-full rounded-2xl border-2 border-white bg-gradient-to-r from-[#ff3b30] to-[#f97316] py-3 font-display text-base font-black text-white shadow-lg transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {t('confirmTarget4Btn')}
         </button>
       </div>
     </div>

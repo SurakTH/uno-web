@@ -299,6 +299,12 @@ export function useRoom(token: string | null) {
     [emitAsync],
   );
 
+  const predictWinner = useCallback(
+    (targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('spectator:predict', { targetPlayerId }, cb)),
+    [emitAsync],
+  );
+
   const playCard = useCallback(
     (cardId: string, chosenColor?: CardColor) =>
       emitAsync((s, cb) => s.emit('game:play_card', { cardId, chosenColor }, cb)),
@@ -342,6 +348,12 @@ export function useRoom(token: string | null) {
   const chooseSwap = useCallback(
     (targetPlayerId: string) =>
       emitAsync((s, cb) => s.emit('game:choose_swap', { targetPlayerId }, cb)),
+    [emitAsync],
+  );
+
+  const chooseTarget4 = useCallback(
+    (color: CardColor, targetPlayerId: string) =>
+      emitAsync((s, cb) => s.emit('game:choose_target4', { color, targetPlayerId }, cb)),
     [emitAsync],
   );
 
@@ -418,6 +430,7 @@ export function useRoom(token: string | null) {
     kickMidGame,
     toggleSpectatorQueue,
     cheerPlayer,
+    predictWinner,
     playCard,
     playCards,
     jumpIn,
@@ -426,6 +439,7 @@ export function useRoom(token: string | null) {
     passTurn,
     chooseColor,
     chooseSwap,
+    chooseTarget4,
     respondWild4,
     callUno,
     catchUno,

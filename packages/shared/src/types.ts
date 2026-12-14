@@ -3,7 +3,7 @@ export type WildColor = CardColor | 'wild';
 
 export type NumberValue = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 export type ActionValue = 'skip' | 'reverse' | 'draw2' | 'discard_all' | 'flip' | 'draw5' | 'skip_all';
-export type WildValue = 'wild' | 'wild4' | 'wild5' | 'wild6' | 'wild10';
+export type WildValue = 'wild' | 'wild4' | 'wild5' | 'wild6' | 'wild10' | 'wild_target4';
 export type CardValue = NumberValue | ActionValue | WildValue;
 
 export type FlipSide = 'light' | 'dark';
@@ -159,6 +159,21 @@ export interface LeaderboardEntry {
   bestStreak: number;
 }
 
+export type SeriesTargetWins = 0 | 2 | 3;
+
+export interface HandHistoryPoint {
+  turn: number;
+  counts: Record<string, number>;
+}
+
+export interface MatchTimelineEvent {
+  id: string;
+  turn: number;
+  kind: 'draw_hit' | 'target4' | 'uno_catch' | 'swap' | 'flip' | 'chaos' | 'ko' | 'win';
+  key: string;
+  params?: Record<string, string | number>;
+}
+
 export interface HouseRules {
   stackDraw2: boolean;
   stackDraw4: boolean;
@@ -172,9 +187,13 @@ export interface HouseRules {
   turnTimerSeconds: number;
   gameMode: GameMode;
   targetScore: TargetScore;
+  seriesTargetWins?: SeriesTargetWins;
   chaosMode: boolean;
   noMercyMode: boolean;
   flipMode?: boolean;
+  flipShowOppositeSide?: boolean;
+  wildTarget4?: boolean;
+  botBanter?: boolean;
   startingHandSize: number;
 }
 
@@ -182,6 +201,7 @@ export type GamePhase =
   | 'playing'
   | 'awaiting_wild_color'
   | 'awaiting_swap_target'
+  | 'awaiting_target4'
   | 'awaiting_wild4_response'
   | 'finished';
 
@@ -214,6 +234,7 @@ export interface Spectator {
   avatar: string;
   wantsToJoinNext: boolean;
   cheeredPlayerId?: string | null;
+  predictedWinnerId?: string | null;
 }
 
 export interface ChatMessage {
@@ -247,6 +268,7 @@ export interface GameState {
   lastDrawnCardId: string | null;
   pendingWildCardId: string | null;
   pendingWildWasBluff: boolean;
+  pendingTarget4CardId?: string | null;
   wild4PlayerId: string | null;
   wild4Bluff: boolean;
   wild4CanChallenge: boolean;
@@ -268,6 +290,9 @@ export interface GameState {
   finishedAtMs?: number;
   actionCardsPlayed?: number;
   biggestDrawHit?: { victimName: string; count: number } | null;
+  handHistory?: HandHistoryPoint[];
+  timelineEvents?: MatchTimelineEvent[];
+  predictionsLocked?: boolean;
   lastActionSummary: GameLogEntry | null;
 }
 
@@ -284,10 +309,13 @@ export interface RoomState {
   game: GameState | null;
   roundNumber?: number;
   teamScores?: { A: number; B: number };
+  seriesWins?: Record<string, number>;
+  teamSeriesWins?: { A: number; B: number };
   matchWinnerId?: string | null;
   matchWinnerTeam?: 'A' | 'B' | null;
   roundUnlockedByUser?: Record<string, AchievementId[]>;
   roundXpByUser?: Record<string, RoundXpSummary>;
+  roundPredictionWinners?: Array<{ userId: string; displayName: string; xpAwarded: number }>;
   kickedIds?: string[];
   chat: ChatMessage[];
   eventLog: GameLogEntry[];
@@ -329,13 +357,16 @@ export interface SanitizedPlayerSeat {
   ready: boolean;
   eliminated: boolean;
   wins: number;
+  seriesWins?: number;
   team?: 'A' | 'B';
   score: number;
+  oppositeCards?: CardFace[];
 }
 
 export interface SanitizedGameState {
   phase: GamePhase;
   drawPileCount: number;
+  drawPileTopOpposite?: CardFace | null;
   topCard: Card;
   previousCard: Card | null;
   activeColor: CardColor;
@@ -364,6 +395,9 @@ export interface SanitizedGameState {
   reshuffleSeq: number;
   matchAwards: MatchAward[];
   matchHighlights?: MatchHighlights | null;
+  handHistory?: HandHistoryPoint[];
+  timelineEvents?: MatchTimelineEvent[];
+  predictionsLocked?: boolean;
   lastActionSummary: GameLogEntry | null;
 }
 
@@ -381,10 +415,14 @@ export interface SanitizedRoomState {
   game: SanitizedGameState | null;
   roundNumber: number;
   teamScores: { A: number; B: number };
+  teamSeriesWins?: { A: number; B: number };
   matchWinnerId: string | null;
   matchWinnerTeam: 'A' | 'B' | null;
   newlyUnlockedAchievements: AchievementId[];
   myRoundXp?: RoundXpSummary | null;
+  myPredictedWinnerId?: string | null;
+  myPredictionResult?: { correct: boolean; xpAwarded: number } | null;
+  predictionWinners?: Array<{ userId: string; displayName: string; xpAwarded: number }>;
   myPlayerId: string;
   myHand: Card[];
   partnerId: string | null;
@@ -433,9 +471,14 @@ export interface MatchHistoryEntry {
   mode: GameMode;
   noMercy: boolean;
   chaos: boolean;
+  flipMode?: boolean;
+  seriesLabel?: string;
   points: number;
   playerCount: number;
   winnerName: string;
+  durationSec?: number;
+  totalTurns?: number;
+  timelineSummary?: MatchTimelineEvent[];
 }
 
 export interface ActionResponse<T = void> {
@@ -516,6 +559,10 @@ export interface ClientToServerEvents {
     payload: { targetPlayerId: string | null },
     cb?: (res: ActionResponse) => void,
   ) => void;
+  'spectator:predict': (
+    payload: { targetPlayerId: string },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
   'game:play_card': (
     payload: { cardId: string; chosenColor?: CardColor },
     cb?: (res: ActionResponse) => void,
@@ -540,6 +587,10 @@ export interface ClientToServerEvents {
   ) => void;
   'game:choose_swap': (
     payload: { targetPlayerId: string },
+    cb?: (res: ActionResponse) => void,
+  ) => void;
+  'game:choose_target4': (
+    payload: { color: CardColor; targetPlayerId: string },
     cb?: (res: ActionResponse) => void,
   ) => void;
   'game:wild4_response': (

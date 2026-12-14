@@ -81,6 +81,16 @@ export const authApi = {
       body: JSON.stringify(payload),
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAccount: (payload: { password: string }) =>
+    request<{ ok: boolean }>('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify(payload),
+    }),
   history: () => request<{ history: MatchHistoryEntry[] }>('/api/auth/history'),
 };
 

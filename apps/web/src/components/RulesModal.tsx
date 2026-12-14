@@ -16,6 +16,7 @@ const CARD_GUIDE_ITEMS: Array<{ card: Card; titleKey: string; descKey: string; d
   { card: { id: 'g_d2', color: 'red', value: 'draw2' }, titleKey: 'guideDraw2', descKey: 'guideDraw2Desc' },
   { card: { id: 'g_w', color: 'wild', value: 'wild' }, titleKey: 'guideWild', descKey: 'guideWildDesc' },
   { card: { id: 'g_w4', color: 'wild', value: 'wild4' }, titleKey: 'guideWild4', descKey: 'guideWild4Desc' },
+  { card: { id: 'g_wt4', color: 'wild', value: 'wild_target4' }, titleKey: 'ruleWildTarget4', descKey: 'ruleWildTarget4Desc' },
   { card: { id: 'g_flip', color: 'blue', value: 'flip' }, titleKey: 'guideFlip', descKey: 'guideFlipDesc' },
   { card: { id: 'g_d5', color: 'red', value: 'draw5' }, titleKey: 'guideDraw5', descKey: 'guideDraw5Desc', dark: true },
   { card: { id: 'g_sa', color: 'green', value: 'skip_all' }, titleKey: 'guideSkipAll', descKey: 'guideSkipAllDesc', dark: true },
@@ -33,7 +34,11 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
 
   const items = [
     ['flipMode', 'ruleFlipMode', 'ruleFlipModeDesc'],
+    ...(rules.flipMode
+      ? ([['flipShowOppositeSide', 'ruleFlipShowOpposite', 'ruleFlipShowOppositeDesc']] as const)
+      : []),
     ['noMercyMode', 'ruleNoMercy', 'ruleNoMercyDesc'],
+    ['wildTarget4', 'ruleWildTarget4', 'ruleWildTarget4Desc'],
     ['chaosMode', 'ruleChaosMode', 'ruleChaosModeDesc'],
     ['multiPlayNumbers', 'ruleMultiPlay', 'ruleMultiPlayDesc'],
     ['jumpIn', 'ruleJumpIn', 'ruleJumpInDesc'],
@@ -41,6 +46,7 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
     ['stackDraw4', 'ruleStack4', 'ruleStack4Desc'],
     ['drawUntilPlayable', 'ruleDrawUntil', 'ruleDrawUntilDesc'],
     ['sevenZeroSwap', 'ruleSevenZero', 'ruleSevenZeroDesc'],
+    ['botBanter', 'ruleBotBanter', 'ruleBotBanterDesc'],
     ['allowAutoPlay', 'ruleAllowAutoPlay', 'ruleAllowAutoPlayDesc'],
   ] as const;
 
@@ -93,7 +99,10 @@ export function RulesModal({ open, rules, onClose }: RulesModalProps) {
         {tab === 'rules' ? (
           <div className="max-h-[62dvh] space-y-2 overflow-y-auto pr-1">
             {items.map(([key, titleKey, descKey]) => {
-              const active = rules[key];
+              const active =
+                key === 'botBanter' || key === 'flipShowOppositeSide'
+                  ? rules[key] !== false
+                  : Boolean(rules[key]);
               return (
                 <div
                   key={key}

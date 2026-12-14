@@ -5,11 +5,12 @@ import { useI18n } from '../i18n/index.tsx';
 import { useMobileDisplay } from '../hooks/useMobileDisplay.ts';
 import { usePreferences, type ArenaTheme } from '../lib/preferences.tsx';
 import { canNativeShare, shareRoomInvite } from '../lib/share.ts';
+import { triggerHaptic } from '../lib/haptics.ts';
 import { soundEngine } from '../lib/sound.ts';
 import { ArenaBackdrop } from './ArenaBackdrop.tsx';
 import { ArenaCenter, type SeatDirection } from './ArenaCenter.tsx';
 import { AudioPopover } from './AudioPopover.tsx';
-import { SwapTargetModal, Wild4Prompt, WildColorModal } from './ActionOverlays.tsx';
+import { SwapTargetModal, Target4Modal, Wild4Prompt, WildColorModal } from './ActionOverlays.tsx';
 import { ChaosEventSpotlight } from './ChaosEventSpotlight.tsx';
 import { ChatAndEmotes } from './ChatAndEmotes.tsx';
 import { OpponentSeat } from './OpponentSeat.tsx';
@@ -39,11 +40,13 @@ interface GameTableProps {
   onPassTurn: () => Promise<void>;
   onChooseColor: (color: CardColor) => Promise<void>;
   onChooseSwap: (targetId: string) => Promise<void>;
+  onChooseTarget4: (color: CardColor, targetId: string) => Promise<void>;
   onRespondWild4: (action: 'accept' | 'challenge') => Promise<void>;
   onCallUno: () => Promise<void>;
   onCatchUno: (targetId: string) => Promise<void>;
   onToggleSpectatorQueue: (wants: boolean) => Promise<void>;
   onCheerPlayer: (targetPlayerId: string | null) => Promise<void>;
+  onPredictWinner: (targetPlayerId: string) => Promise<void>;
   onRematch: () => Promise<void>;
   onReturnLobby: () => Promise<void>;
   onLeaveRoom: () => Promise<void>;
@@ -86,11 +89,13 @@ export function GameTable({
   onPassTurn,
   onChooseColor,
   onChooseSwap,
+  onChooseTarget4,
   onRespondWild4,
   onCallUno,
   onCatchUno,
   onToggleSpectatorQueue,
   onCheerPlayer,
+  onPredictWinner,
   onRematch,
   onReturnLobby,
   onLeaveRoom,
@@ -129,6 +134,7 @@ export function GameTable({
   const [flipBanner, setFlipBanner] = useState<'dark' | 'light' | null>(null);
   const [confirmAction, setConfirmAction] = useState<'end' | 'close' | null>(null);
   const [showPartnerPeek, setShowPartnerPeek] = useState(false);
+  const [inspectedOppId, setInspectedOppId] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [lastPlayOrigin, setLastPlayOrigin] = useState<SeatDirection>('top');
   const [drawFly, setDrawFly] = useState<{ key: number; target: SeatDirection } | null>(null);
@@ -557,6 +563,21 @@ export function GameTable({
                 {copiedInvite ? t('copied') : t('copyLink')}
               </span>
             </button>
+            {room.rules.seriesTargetWins && room.rules.seriesTargetWins > 0 && (
+              <div className="flex items-center gap-1 rounded-xl border border-[#ffbe3d]/45 bg-[#ffbe3d]/15 px-2.5 py-1 text-[11px] font-black text-[#ffbe3d] shadow-md backdrop-blur-md">
+                <span className="tabular-nums">
+                  {t('seriesScorePill', {
+                    bestOf: room.rules.seriesTargetWins === 3 ? 5 : 3,
+                    round: room.roundNumber,
+                    wins:
+                      room.rules.gameMode === 'team2v2' && room.teamSeriesWins
+                        ? Math.max(room.teamSeriesWins.A, room.teamSeriesWins.B)
+                        : Math.max(0, ...room.players.map((p) => p.seriesWins ?? 0)),
+                    target: room.rules.seriesTargetWins,
+                  })}
+                </span>
+              </div>
+            )}
             {partner && (
               <button
                 type="button"
@@ -746,8 +767,11 @@ export function GameTable({
             wantsToJoinNext={Boolean(mySpectator?.wantsToJoinNext)}
             players={room.players}
             cheeredPlayerId={mySpectator?.cheeredPlayerId ?? null}
+            myPredictedWinnerId={room.myPredictedWinnerId ?? null}
+            predictionsLocked={Boolean(game.predictionsLocked)}
             onToggleQueue={(wants) => void onToggleSpectatorQueue(wants)}
             onCheerPlayer={(targetId) => void onCheerPlayer(targetId)}
+            onPredictWinner={(targetId) => void onPredictWinner(targetId)}
           />
         </div>
       )}
@@ -760,6 +784,9 @@ export function GameTable({
             player={opp}
             compact
             gameMode={room.rules.gameMode}
+            flipMode={Boolean(room.rules.flipMode)}
+            flipSide={game.flipSide ?? 'light'}
+            onInspectOpposite={(pl) => setInspectedOppId(pl.id)}
             isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
             isVulnerable={
               game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -780,6 +807,9 @@ export function GameTable({
             key={opp.id}
             player={opp}
             gameMode={room.rules.gameMode}
+            flipMode={Boolean(room.rules.flipMode)}
+            flipSide={game.flipSide ?? 'light'}
+            onInspectOpposite={(pl) => setInspectedOppId(pl.id)}
             isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
             isVulnerable={
               game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -802,6 +832,9 @@ export function GameTable({
               key={opp.id}
               player={opp}
               gameMode={room.rules.gameMode}
+              flipMode={Boolean(room.rules.flipMode)}
+              flipSide={game.flipSide ?? 'light'}
+              onInspectOpposite={(pl) => setInspectedOppId(pl.id)}
               isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
               isVulnerable={
                 game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -847,6 +880,9 @@ export function GameTable({
               key={opp.id}
               player={opp}
               gameMode={room.rules.gameMode}
+              flipMode={Boolean(room.rules.flipMode)}
+              flipSide={game.flipSide ?? 'light'}
+              onInspectOpposite={(pl) => setInspectedOppId(pl.id)}
               isTurn={currentPlayer?.id === opp.id && game.phase !== 'finished'}
               isVulnerable={
                 game.unoVulnerablePlayerId === opp.id && opp.cardCount === 1 && !opp.calledUno
@@ -1346,6 +1382,66 @@ export function GameTable({
         onSelect={(targetId) => void onChooseSwap(targetId)}
       />
 
+      <Target4Modal
+        open={isMyTurn && game.phase === 'awaiting_target4'}
+        darkSide={darkSide}
+        bannedColor={
+          game.activeDisruption?.type === 'ban_color'
+            ? game.activeDisruption.bannedColor
+            : undefined
+        }
+        opponents={opponents.filter((o) => !o.eliminated)}
+        onConfirm={(color, targetId) => {
+          triggerHaptic('targetHit');
+          void onChooseTarget4(color, targetId);
+        }}
+      />
+
+      {/* UNO Flip! Opposite-Side Inspect Bottom Sheet / Modal */}
+      {(() => {
+        const inspected = inspectedOppId
+          ? room.players.find((p) => p.id === inspectedOppId)
+          : null;
+        if (!inspected || !inspected.oppositeCards || inspected.oppositeCards.length === 0) {
+          return null;
+        }
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+            onClick={() => setInspectedOppId(null)}
+          >
+            <div
+              className="w-full max-w-md rounded-t-3xl border-2 border-[#28d4f0]/60 bg-[#10131e]/95 p-5 shadow-2xl sm:rounded-3xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <div className="font-display text-base font-black text-[#28d4f0]">
+                  👁 {t('flipOppositeModalTitle', { name: inspected.displayName })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedOppId(null)}
+                  className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                  aria-label="Close"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="flex max-h-[55dvh] flex-wrap justify-center gap-2 overflow-y-auto py-1">
+                {inspected.oppositeCards.map((face, idx) => (
+                  <UnoCard
+                    key={`${inspected.id}_opp_${idx}`}
+                    card={{ id: `insp_${idx}`, color: face.color, value: face.value }}
+                    darkSide={!darkSide}
+                    size="sm"
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       <WinnerModal
         open={game.phase === 'finished'}
         winner={winner}
@@ -1353,11 +1449,16 @@ export function GameTable({
         lastRoundPoints={game.lastRoundPoints}
         roundNumber={room.roundNumber}
         targetScore={room.rules.targetScore}
+        seriesTargetWins={room.rules.seriesTargetWins ?? 0}
         teamScores={room.teamScores}
+        teamSeriesWins={room.teamSeriesWins}
         matchWinnerId={room.matchWinnerId}
         matchWinnerTeam={room.matchWinnerTeam}
         matchAwards={game.matchAwards}
         matchHighlights={game.matchHighlights}
+        handHistory={game.handHistory}
+        timelineEvents={game.timelineEvents}
+        myPredictionResult={room.myPredictionResult}
         roundXp={room.myRoundXp}
         newlyUnlocked={room.newlyUnlockedAchievements}
         gameMode={room.rules.gameMode}
