@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState } from 'react';
 
-export type ArenaTheme = 'neon' | 'emerald' | 'midnight';
+export type ArenaTheme = 'neon' | 'emerald' | 'midnight' | 'velvet';
 
 const THEME_KEY = 'uno_arena_theme';
 const COLORBLIND_KEY = 'uno_colorblind_mode';
@@ -11,7 +11,7 @@ const TURN_NOTIF_KEY = 'uno_turn_notifications';
 function readStoredTheme(): ArenaTheme {
   if (typeof window === 'undefined') return 'neon';
   const raw = localStorage.getItem(THEME_KEY);
-  if (raw === 'emerald' || raw === 'midnight' || raw === 'neon') return raw;
+  if (raw === 'emerald' || raw === 'midnight' || raw === 'neon' || raw === 'velvet') return raw;
   return 'neon';
 }
 

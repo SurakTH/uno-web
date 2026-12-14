@@ -702,6 +702,7 @@ export const th = {
   lobbyManageRoom: 'จัดการห้อง',
   lobbyMobileTabPlayers: 'ผู้เล่น',
   lobbyMobileTabRules: 'กติกา',
+  themeVelvet: 'หรูเข้ม',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

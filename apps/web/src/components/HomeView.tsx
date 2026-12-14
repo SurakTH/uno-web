@@ -271,7 +271,7 @@ export function HomeView({
 
   return (
     <>
-      <ArenaBackdrop activeColor="red" variant="lounge" />
+      <ArenaBackdrop activeColor="red" />
       <main className="safe-x mx-auto max-w-5xl px-3 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-7 md:pb-10">
         {/* Desktop Pill Navigation Bar (>= md) */}
         <nav
@@ -389,7 +389,7 @@ export function HomeView({
                 <h1 className="font-display text-2xl font-black tracking-tight text-white drop-shadow sm:text-3xl">
                   {t('homeTitle')}
                 </h1>
-                <p className="mt-1 max-w-xs text-xs leading-relaxed text-slate-300/90 sm:text-sm">
+                <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/90 drop-shadow-sm sm:text-sm">
                   {t('homeSubtitle')}
                 </p>
 
@@ -397,12 +397,14 @@ export function HomeView({
                   type="button"
                   disabled={busy || (!connected && (serverConfig.allowGuestPlay || Boolean(user)))}
                   onClick={handleQuickPlay}
-                  className="btn-primary-crimson mt-4 flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-display text-base font-black disabled:opacity-50"
+                  className="btn-primary-gold mt-4 flex w-full max-w-xs items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-display text-base font-black disabled:opacity-50"
                 >
                   <Zap className="h-5 w-5 fill-current" />
                   <span>{t('quickPlayBtn')}</span>
                 </button>
-                <p className="mt-1.5 text-[11px] text-slate-400">{t('quickPlayDesc')}</p>
+                <p className="mt-1.5 text-[11px] font-medium text-white/80 drop-shadow-sm">
+                  {t('quickPlayDesc')}
+                </p>
               </div>
 
               {/* Right / Bottom Unified Create-or-Join Glass Card */}

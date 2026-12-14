@@ -5,7 +5,6 @@ import { usePreferences } from '../lib/preferences.tsx';
 interface ArenaBackdropProps {
   activeColor?: CardColor;
   darkSide?: boolean;
-  variant?: 'game' | 'lounge';
 }
 
 const ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: string }> = {
@@ -64,7 +63,6 @@ const DARK_ARENA_THEMES: Record<CardColor, { bg: string; shard: string; wave: st
 export function ArenaBackdrop({
   activeColor = 'red',
   darkSide = false,
-  variant = 'game',
 }: ArenaBackdropProps) {
   const { arenaTheme } = usePreferences();
   const palette = darkSide ? DARK_ARENA_THEMES : ARENA_THEMES;
@@ -76,56 +74,56 @@ export function ArenaBackdrop({
   }, [activeColor]);
 
   useEffect(() => {
-    let edgeHex = '#09080f';
-    if (variant !== 'lounge') {
-      if (arenaTheme === 'emerald') edgeHex = '#03150c';
-      else if (arenaTheme === 'midnight') edgeHex = '#05070e';
-      else if (darkSide) {
-        edgeHex =
-          activeColor === 'blue'
-            ? '#021212'
-            : activeColor === 'green'
-              ? '#0d041f'
-              : activeColor === 'yellow'
-                ? '#170602'
-                : '#13030d';
-      } else {
-        edgeHex =
-          activeColor === 'blue'
-            ? '#041038'
-            : activeColor === 'green'
-              ? '#032610'
-              : activeColor === 'yellow'
-                ? '#471900'
-                : '#520403';
-      }
+    let edgeHex = '#520403';
+    if (arenaTheme === 'velvet') edgeHex = '#09080f';
+    else if (arenaTheme === 'emerald') edgeHex = '#03150c';
+    else if (arenaTheme === 'midnight') edgeHex = '#05070e';
+    else if (darkSide) {
+      edgeHex =
+        activeColor === 'blue'
+          ? '#021212'
+          : activeColor === 'green'
+            ? '#0d041f'
+            : activeColor === 'yellow'
+              ? '#170602'
+              : '#13030d';
+    } else {
+      edgeHex =
+        activeColor === 'blue'
+          ? '#041038'
+          : activeColor === 'green'
+            ? '#032610'
+            : activeColor === 'yellow'
+              ? '#471900'
+              : '#520403';
     }
     document.documentElement.style.backgroundColor = edgeHex;
     document.body.style.backgroundColor = edgeHex;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', edgeHex);
     return () => {
-      document.documentElement.style.backgroundColor = '#0d0a12';
-      document.body.style.backgroundColor = '#0d0a12';
+      document.documentElement.style.backgroundColor = '#520403';
+      document.body.style.backgroundColor = '#520403';
     };
-  }, [variant, arenaTheme, activeColor, darkSide]);
+  }, [arenaTheme, activeColor, darkSide]);
 
-  if (variant === 'lounge') {
+  if (arenaTheme === 'velvet') {
     return (
       <div
         className="full-bleed-backdrop pointer-events-none -z-10 overflow-hidden bg-[#09080f]"
         aria-hidden="true"
       >
         <div
-          className="absolute inset-0"
+          className="absolute inset-0 transition-[background] duration-500"
           style={{
             background:
-              'radial-gradient(ellipse 85% 55% at 50% 12%, rgba(185, 28, 28, 0.52) 0%, rgba(127, 29, 29, 0.24) 38%, rgba(13, 10, 18, 0.96) 78%, #09080f 100%)',
+              'radial-gradient(ellipse 85% 55% at 50% 14%, rgba(185, 28, 28, 0.52) 0%, rgba(127, 29, 29, 0.24) 38%, rgba(13, 10, 18, 0.96) 78%, #09080f 100%)',
           }}
         />
         <div
-          className="absolute inset-0"
+          className="absolute inset-0 transition-[background] duration-500"
           style={{
-            background:
-              'radial-gradient(circle at 50% 18%, rgba(255, 190, 61, 0.14) 0%, transparent 45%)',
+            background: `radial-gradient(circle at 50% 48%, ${ACCENT_RING[activeColor]} 0%, transparent 52%)`,
           }}
         />
       </div>

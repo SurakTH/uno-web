@@ -101,6 +101,7 @@ const ARENA_THEMES: Array<{ id: ArenaTheme; labelKey: string; dot: string }> = [
   { id: 'neon', labelKey: 'themeNeon', dot: 'bg-gradient-to-br from-[#ff3b30] to-[#ffbe3d]' },
   { id: 'emerald', labelKey: 'themeEmerald', dot: 'bg-gradient-to-br from-[#22c55e] to-[#065f46]' },
   { id: 'midnight', labelKey: 'themeMidnight', dot: 'bg-gradient-to-br from-[#1e293b] to-[#020617]' },
+  { id: 'velvet', labelKey: 'themeVelvet', dot: 'bg-gradient-to-br from-[#b91c1c] to-[#09080f]' },
 ];
 
 export function SettingsModal({ open, muted, onToggleMute, onClose, inGame }: SettingsModalProps) {
@@ -579,7 +580,7 @@ export function SettingsModal({ open, muted, onToggleMute, onClose, inGame }: Se
                   <Palette className="h-4 w-4 text-[#ffbe3d]" />
                   <span>{t('arenaThemeLabel')}</span>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
                   {ARENA_THEMES.map((th) => (
                     <button
                       key={th.id}

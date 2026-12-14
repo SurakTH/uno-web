@@ -4,8 +4,8 @@
   "description": "Play UNO with friends and AI bots in real time",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#09080f",
-  "theme_color": "#0c0e17",
+  "background_color": "#520403",
+  "theme_color": "#520403",
   "icons": [
     {
       "src": "/icon-192.png",

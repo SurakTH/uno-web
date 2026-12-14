@@ -696,4 +696,5 @@ export const en: TranslationDict = {
   lobbyManageRoom: 'Manage',
   lobbyMobileTabPlayers: 'Players',
   lobbyMobileTabRules: 'Rules',
+  themeVelvet: 'Velvet',
 };
