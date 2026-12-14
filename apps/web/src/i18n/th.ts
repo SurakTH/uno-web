@@ -699,6 +699,9 @@ export const th = {
   settingsMasterSound: 'เสียงทั้งหมด',
   tabCreateRoom: 'สร้างห้องใหม่',
   tabJoinCode: 'ใส่รหัสห้อง',
+  lobbyManageRoom: 'จัดการห้อง',
+  lobbyMobileTabPlayers: 'ผู้เล่น',
+  lobbyMobileTabRules: 'กติกา',
 } as const;
 
 export type TranslationDict = Record<keyof typeof th, string>;

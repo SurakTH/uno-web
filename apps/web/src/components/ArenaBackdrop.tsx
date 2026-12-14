@@ -75,10 +75,43 @@ export function ArenaBackdrop({
     setWaveKey((k) => k + 1);
   }, [activeColor]);
 
+  useEffect(() => {
+    let edgeHex = '#09080f';
+    if (variant !== 'lounge') {
+      if (arenaTheme === 'emerald') edgeHex = '#03150c';
+      else if (arenaTheme === 'midnight') edgeHex = '#05070e';
+      else if (darkSide) {
+        edgeHex =
+          activeColor === 'blue'
+            ? '#021212'
+            : activeColor === 'green'
+              ? '#0d041f'
+              : activeColor === 'yellow'
+                ? '#170602'
+                : '#13030d';
+      } else {
+        edgeHex =
+          activeColor === 'blue'
+            ? '#041038'
+            : activeColor === 'green'
+              ? '#032610'
+              : activeColor === 'yellow'
+                ? '#471900'
+                : '#520403';
+      }
+    }
+    document.documentElement.style.backgroundColor = edgeHex;
+    document.body.style.backgroundColor = edgeHex;
+    return () => {
+      document.documentElement.style.backgroundColor = '#0d0a12';
+      document.body.style.backgroundColor = '#0d0a12';
+    };
+  }, [variant, arenaTheme, activeColor, darkSide]);
+
   if (variant === 'lounge') {
     return (
       <div
-        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#09080f]"
+        className="full-bleed-backdrop pointer-events-none -z-10 overflow-hidden bg-[#09080f]"
         aria-hidden="true"
       >
         <div
@@ -102,7 +135,7 @@ export function ArenaBackdrop({
   if (arenaTheme === 'emerald') {
     return (
       <div
-        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-colors duration-500"
+        className="full-bleed-backdrop pointer-events-none -z-10 overflow-hidden transition-colors duration-500"
         style={{
           background:
             'radial-gradient(circle at 50% 45%, #196b42 0%, #0e4a2d 48%, #072919 85%, #03150c 100%)',
@@ -129,7 +162,7 @@ export function ArenaBackdrop({
   if (arenaTheme === 'midnight') {
     return (
       <div
-        className="pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-colors duration-500"
+        className="full-bleed-backdrop pointer-events-none -z-10 overflow-hidden transition-colors duration-500"
         style={{
           background:
             'radial-gradient(circle at 50% 45%, #161d36 0%, #0c1020 55%, #05070e 100%)',
@@ -155,7 +188,7 @@ export function ArenaBackdrop({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-[background] duration-500 ease-out"
+      className="full-bleed-backdrop pointer-events-none -z-10 overflow-hidden transition-[background] duration-500 ease-out"
       style={{ background: theme.bg }}
       aria-hidden="true"
     >

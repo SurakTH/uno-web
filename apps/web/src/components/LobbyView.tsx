@@ -21,6 +21,8 @@ import {
   Sparkles,
   Trash2,
   Trophy,
+  Users,
+  X,
   XOctagon,
 } from 'lucide-react';
 import type { BotDifficulty, HouseRules, NudgeBurst, SanitizedRoomState } from '@uno/shared';
@@ -79,6 +81,8 @@ export function LobbyView({
   const [passwordDraft, setPasswordDraft] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'mode' | 'rules' | 'chat'>('mode');
+  const [mobileTab, setMobileTab] = useState<'players' | 'rules' | 'chat'>('players');
+  const [roomMenuOpen, setRoomMenuOpen] = useState(false);
   const [editingName, setEditingName] = useState(room.name);
   const [forceClicks, setForceClicks] = useState(0);
   const [nudgedIds, setNudgedIds] = useState<Record<string, boolean>>({});
@@ -397,7 +401,7 @@ export function LobbyView({
   return (
     <>
       <ArenaBackdrop activeColor="red" variant="lounge" />
-      <main className="safe-x mx-auto max-w-6xl px-3 pt-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-5 sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <main className="safe-x mx-auto max-w-6xl px-3 pt-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-5 lg:pb-[max(2rem,env(safe-area-inset-bottom))]">
         {/* Nudge Toast for Unready Players */}
         {nudge && nudge.targetPlayerId === room.myPlayerId && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border-2 border-[#ffbe3d] bg-[#ffbe3d]/20 px-4 py-3 text-sm font-black text-[#ffe55c] shadow-xl">
@@ -415,9 +419,10 @@ export function LobbyView({
         )}
 
         {/* Compact Room Header */}
-        <div className="glass-panel mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl px-4 py-3.5 sm:mb-5 sm:px-5 sm:py-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="glass-panel mb-3.5 rounded-3xl px-4 py-3.5 sm:mb-5 sm:px-5 sm:py-4">
+          {/* Row 1: Room Name + Status + Compact Manage/Leave */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               {isHost ? (
                 <input
                   type="text"
@@ -432,124 +437,151 @@ export function LobbyView({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                   }}
-                  className="rounded-xl border border-white/20 bg-black/45 px-3 py-1 font-display text-base font-black text-white outline-none focus:border-[#ffbe3d]"
+                  className="min-w-0 flex-1 max-w-[210px] rounded-xl border border-white/15 bg-black/45 px-3 py-1 font-display text-sm font-black text-white outline-none focus:border-[#ffbe3d] sm:max-w-[260px] sm:text-base"
                 />
               ) : (
-                <span className="font-display text-lg font-black text-white">{room.name}</span>
+                <span className="truncate font-display text-base font-black text-white sm:text-lg">
+                  {room.name}
+                </span>
               )}
 
-              <span className="font-display tabular-nums rounded-lg bg-[#ffbe3d]/15 px-2.5 py-0.5 text-sm font-black tracking-widest text-[#ffbe3d]">
-                #{room.code}
-              </span>
-
               <span
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap ${
+                title={room.isPublic ? t('publicBadge') : t('privateBadge')}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold ${
                   room.isPublic
-                    ? 'bg-[#28d4f0]/20 text-[#28d4f0]'
-                    : 'bg-[#ffbe3d]/20 text-[#ffbe3d]'
+                    ? 'bg-[#28d4f0]/18 text-[#28d4f0]'
+                    : 'bg-[#ffbe3d]/18 text-[#ffbe3d]'
                 }`}
               >
                 {room.isPublic ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                {room.isPublic ? t('publicBadge') : t('privateBadge')}
+                <span className="hidden sm:inline">
+                  {room.isPublic ? t('publicBadge') : t('privateBadge')}
+                </span>
               </span>
 
               {room.hasPassword && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2 py-0.5 text-xs font-bold text-amber-200 whitespace-nowrap">
+                <span
+                  title={t('passwordLockedBadge')}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold text-amber-200"
+                >
                   <KeyRound className="h-3 w-3" />
-                  {t('passwordLockedBadge')}
+                  <span className="hidden sm:inline">{t('passwordLockedBadge')}</span>
                 </span>
               )}
             </div>
 
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => copyText(room.code, 'code')}
-                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
-              >
-                {copiedMode === 'code' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                <span>{copiedMode === 'code' ? t('copied') : t('copyCode')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => copyText(inviteUrl, 'link')}
-                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
-              >
-                {copiedMode === 'link' ? <Check className="h-3 w-3 text-emerald-400" /> : <Link2 className="h-3 w-3" />}
-                <span>{copiedMode === 'link' ? t('copied') : t('copyLink')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setQrOpen(true)}
-                className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#28d4f0]"
-              >
-                <QrCode className="h-3 w-3 text-[#28d4f0]" />
-                <span>{t('qrBtn')}</span>
-              </button>
-              {canNativeShare() && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {isHost && (
                 <button
                   type="button"
-                  onClick={() =>
-                    void shareRoomInvite({
-                      roomName: room.name,
-                      roomCode: room.code,
-                      inviteUrl,
-                      lang,
-                    })
-                  }
-                  className="flex items-center gap-1 rounded-xl border border-[#28d4f0]/40 bg-[#28d4f0]/15 px-2.5 py-1 text-xs font-bold text-[#28d4f0] whitespace-nowrap hover:bg-[#28d4f0]/25"
+                  onClick={() => setRoomMenuOpen(true)}
+                  className="flex h-9 items-center gap-1.5 rounded-xl border border-[#ffbe3d]/40 bg-[#ffbe3d]/12 px-2.5 text-xs font-bold text-[#ffbe3d] whitespace-nowrap transition-colors hover:bg-[#ffbe3d]/20"
                 >
-                  <Share2 className="h-3 w-3" />
-                  <span>{t('shareBtn')}</span>
+                  <Sliders className="h-3.5 w-3.5" />
+                  <span>{t('lobbyManageRoom')}</span>
                 </button>
               )}
-              {isHost && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => runLobbyAction(onUpdateVisibility(!room.isPublic))}
-                    className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#28d4f0]"
-                  >
-                    {room.isPublic ? <Globe className="h-3 w-3 text-[#28d4f0]" /> : <Lock className="h-3 w-3 text-[#ffbe3d]" />}
-                    <span>{room.isPublic ? t('publicRoom') : t('privateRoom')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPasswordDraft('');
-                      setPasswordError(null);
-                      setPasswordModalOpen(true);
-                    }}
-                    className="flex items-center gap-1 rounded-xl border border-white/20 bg-black/45 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
-                  >
-                    <KeyRound className="h-3 w-3 text-[#ffbe3d]" />
-                    <span>{t('setPasswordBtn')}</span>
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={onLeaveRoom}
+                title={t('leaveRoom')}
+                aria-label={t('leaveRoom')}
+                className="flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 text-xs font-bold text-slate-200 whitespace-nowrap transition-colors hover:border-red-400/60 hover:text-red-200"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">{t('leaveRoom')}</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {isHost && (
-              <button
-                type="button"
-                onClick={() => setConfirmCloseOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-500/15 px-3 py-2 text-xs font-bold text-red-200 whitespace-nowrap transition-colors hover:bg-red-500/30"
-              >
-                <XOctagon className="h-4 w-4" />
-                <span>{t('closeRoomBtn')}</span>
-              </button>
-            )}
+          {/* Row 2: Single-Row Compact Invite Strip */}
+          <div className={`mt-2.5 grid gap-1.5 sm:flex sm:flex-wrap sm:items-center ${canNativeShare() ? 'grid-cols-4' : 'grid-cols-3'}`}>
             <button
               type="button"
-              onClick={onLeaveRoom}
-              className="flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/45 px-3.5 py-2 text-xs font-bold text-slate-200 whitespace-nowrap transition-colors hover:border-red-400 hover:text-red-200"
+              onClick={() => copyText(room.code, 'code')}
+              className="flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-[#ffbe3d]/35 bg-[#ffbe3d]/12 px-2.5 py-1 text-xs font-black text-[#ffbe3d] tabular-nums whitespace-nowrap hover:bg-[#ffbe3d]/20"
             >
-              <LogOut className="h-4 w-4" />
-              <span>{t('leaveRoom')}</span>
+              {copiedMode === 'code' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copiedMode === 'code' ? t('copied') : `#${room.code}`}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => copyText(inviteUrl, 'link')}
+              className="flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-white/15 bg-black/40 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#ffbe3d]"
+            >
+              {copiedMode === 'link' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Link2 className="h-3.5 w-3.5" />}
+              <span className="truncate">{copiedMode === 'link' ? t('copied') : t('copyLink')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setQrOpen(true)}
+              className="flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-white/15 bg-black/40 px-2.5 py-1 text-xs font-bold text-white whitespace-nowrap hover:border-[#28d4f0]"
+            >
+              <QrCode className="h-3.5 w-3.5 text-[#28d4f0]" />
+              <span>{t('qrBtn')}</span>
+            </button>
+            {canNativeShare() && (
+              <button
+                type="button"
+                onClick={() =>
+                  void shareRoomInvite({
+                    roomName: room.name,
+                    roomCode: room.code,
+                    inviteUrl,
+                    lang,
+                  })
+                }
+                className="flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-[#28d4f0]/35 bg-[#28d4f0]/15 px-2.5 py-1 text-xs font-bold text-[#28d4f0] whitespace-nowrap hover:bg-[#28d4f0]/25"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>{t('shareBtn')}</span>
+              </button>
+            )}
           </div>
+        </div>
+
+        {/* Mobile 3-Tab Switcher (< lg) */}
+        <div className="glass-panel mb-3.5 grid grid-cols-3 gap-1 rounded-2xl p-1 text-xs font-bold lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileTab('players')}
+            className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 transition-colors ${
+              mobileTab === 'players' ? 'btn-primary-gold' : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              {t('lobbyMobileTabPlayers')} ({room.players.length}/8)
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('rules');
+              if (rightTab === 'chat') setRightTab('mode');
+            }}
+            className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 transition-colors ${
+              mobileTab === 'rules' ? 'btn-primary-gold' : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Sliders className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              {t('lobbyMobileTabRules')} ({activeRuleCount})
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('chat');
+              setRightTab('chat');
+            }}
+            className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 transition-colors ${
+              mobileTab === 'chat' ? 'btn-primary-gold' : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t('chatTab')}</span>
+          </button>
         </div>
 
         {error && (
@@ -558,10 +590,14 @@ export function LobbyView({
           </div>
         )}
 
-        {/* Balanced 2-Column Lobby Workspace */}
+        {/* Balanced 2-Column Lobby Workspace (Tabbed on Mobile < lg) */}
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Left: Players & Ready / Start CTA */}
-          <section className="glass-panel flex flex-col justify-between space-y-4 rounded-3xl p-5 lg:col-span-6">
+          {/* Left: Players & Desktop Start/Ready CTA */}
+          <section
+            className={`glass-panel flex-col justify-between space-y-4 rounded-3xl p-4 sm:p-5 lg:col-span-6 ${
+              mobileTab === 'players' ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -741,59 +777,66 @@ export function LobbyView({
                 ))}
               </div>
 
-              {isHost ? (
-                <button
-                  type="button"
-                  disabled={room.players.length < 2 || team2v2Blocked}
-                  onClick={() => void handleHostStartClick()}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-display text-sm font-black disabled:cursor-not-allowed disabled:opacity-40 sm:text-base ${
-                    forceClicks === 2
-                      ? 'btn-primary-crimson animate-pulse'
-                      : 'btn-primary-gold'
-                  }`}
-                >
-                  <Play className="h-5 w-5 shrink-0 fill-current" />
-                  <span className="truncate px-2">
-                    {team2v2Blocked
-                      ? t('TEAM_2V2_REQUIRES_4')
-                      : room.players.length < 2
-                        ? t('needTwoPlayers')
-                        : unreadyCount > 0
-                          ? forceClicks === 0
-                            ? t('startWaitReady', { count: unreadyCount })
-                            : forceClicks === 1
-                              ? t('forceStartTap2')
-                              : t('forceStartTap1')
-                          : t('startGameBtn')}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => runLobbyAction(onToggleReady())}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl border-2 py-3 font-display text-base font-black shadow-xl transition-transform hover:scale-[1.01] ${
-                    me?.ready
-                      ? 'border-emerald-300 bg-emerald-500/25 text-emerald-100'
-                      : 'border-white bg-gradient-to-r from-[#28d4f0] to-[#0284c7] text-white'
-                  }`}
-                >
-                  <CheckCircle2 className="h-5 w-5" />
-                  <span>{me?.ready ? t('cancelReadyBtn') : t('readyUpBtn')}</span>
-                </button>
-              )}
+              {/* Desktop Start / Ready CTA (Mobile uses sticky bottom bar) */}
+              <div className="hidden lg:block">
+                {isHost ? (
+                  <button
+                    type="button"
+                    disabled={room.players.length < 2 || team2v2Blocked}
+                    onClick={() => void handleHostStartClick()}
+                    className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-display text-sm font-black disabled:cursor-not-allowed disabled:opacity-40 sm:text-base ${
+                      forceClicks === 2 ? 'btn-primary-crimson animate-pulse' : 'btn-primary-gold'
+                    }`}
+                  >
+                    <Play className="h-5 w-5 shrink-0 fill-current" />
+                    <span className="truncate px-2">
+                      {team2v2Blocked
+                        ? t('TEAM_2V2_REQUIRES_4')
+                        : room.players.length < 2
+                          ? t('needTwoPlayers')
+                          : unreadyCount > 0
+                            ? forceClicks === 0
+                              ? t('startWaitReady', { count: unreadyCount })
+                              : forceClicks === 1
+                                ? t('forceStartTap2')
+                                : t('forceStartTap1')
+                            : t('startGameBtn')}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => runLobbyAction(onToggleReady())}
+                    className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3 font-display text-base font-black ${
+                      me?.ready
+                        ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                        : 'btn-primary-cyan'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-5 w-5" />
+                    <span>{me?.ready ? t('cancelReadyBtn') : t('readyUpBtn')}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </section>
 
-          {/* Right: Clean 3-Tab Settings & Chat (Zero-Overflow Layout) */}
-          <section className="glass-panel rounded-3xl p-5 lg:col-span-6">
-            <div className="mb-4 grid grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
+          {/* Right: Clean Settings & Chat */}
+          <section
+            className={`glass-panel rounded-3xl p-4 sm:p-5 lg:col-span-6 ${
+              mobileTab === 'players' ? 'hidden lg:block' : 'block'
+            }`}
+          >
+            <div
+              className={`mb-4 grid gap-1 rounded-2xl border border-white/12 bg-black/45 p-1 text-xs font-bold ${
+                mobileTab === 'chat' ? 'hidden lg:grid lg:grid-cols-3' : 'grid-cols-2 lg:grid-cols-3'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setRightTab('mode')}
                 className={`flex items-center justify-center gap-1.5 rounded-xl py-2 whitespace-nowrap transition-colors ${
-                  rightTab === 'mode'
-                    ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
-                    : 'text-slate-300 hover:text-white'
+                  rightTab === 'mode' ? 'btn-primary-gold' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
@@ -803,9 +846,7 @@ export function LobbyView({
                 type="button"
                 onClick={() => setRightTab('rules')}
                 className={`flex items-center justify-center gap-1.5 rounded-xl py-2 whitespace-nowrap transition-colors ${
-                  rightTab === 'rules'
-                    ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
-                    : 'text-slate-300 hover:text-white'
+                  rightTab === 'rules' ? 'btn-primary-gold' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Sliders className="h-3.5 w-3.5 shrink-0" />
@@ -816,10 +857,8 @@ export function LobbyView({
               <button
                 type="button"
                 onClick={() => setRightTab('chat')}
-                className={`flex items-center justify-center gap-1.5 rounded-xl py-2 whitespace-nowrap transition-colors ${
-                  rightTab === 'chat'
-                    ? 'bg-gradient-to-r from-[#ffbe3d] to-[#f97316] text-[#0b0d12]'
-                    : 'text-slate-300 hover:text-white'
+                className={`hidden items-center justify-center gap-1.5 rounded-xl py-2 whitespace-nowrap transition-colors lg:flex ${
+                  rightTab === 'chat' ? 'btn-primary-gold' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <MessageSquare className="h-3.5 w-3.5 shrink-0" />
@@ -1153,7 +1192,7 @@ export function LobbyView({
               </div>
             )}
 
-            {rightTab === 'chat' && (
+            {(rightTab === 'chat' || mobileTab === 'chat') && (
               <ChatAndEmotes
                 chat={room.chat}
                 eventLog={room.eventLog}
@@ -1164,6 +1203,134 @@ export function LobbyView({
           </section>
         </div>
       </main>
+
+      {/* Mobile Sticky Bottom Start / Ready Bar (< lg) */}
+      <div className="safe-x fixed right-0 bottom-0 left-0 z-30 border-t border-white/[0.10] bg-[#0c0e17]/92 pt-2.5 pb-[max(0.65rem,calc(env(safe-area-inset-bottom)-6px))] backdrop-blur-2xl lg:hidden">
+        {isHost ? (
+          <button
+            type="button"
+            disabled={room.players.length < 2 || team2v2Blocked}
+            onClick={() => void handleHostStartClick()}
+            className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-display text-sm font-black disabled:cursor-not-allowed disabled:opacity-40 ${
+              forceClicks === 2 ? 'btn-primary-crimson animate-pulse' : 'btn-primary-gold'
+            }`}
+          >
+            <Play className="h-5 w-5 shrink-0 fill-current" />
+            <span className="truncate px-2">
+              {team2v2Blocked
+                ? t('TEAM_2V2_REQUIRES_4')
+                : room.players.length < 2
+                  ? t('needTwoPlayers')
+                  : unreadyCount > 0
+                    ? forceClicks === 0
+                      ? t('startWaitReady', { count: unreadyCount })
+                      : forceClicks === 1
+                        ? t('forceStartTap2')
+                        : t('forceStartTap1')
+                    : t('startGameBtn')}
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => runLobbyAction(onToggleReady())}
+            className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-display text-base font-black ${
+              me?.ready
+                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                : 'btn-primary-cyan'
+            }`}
+          >
+            <CheckCircle2 className="h-5 w-5" />
+            <span>{me?.ready ? t('cancelReadyBtn') : t('readyUpBtn')}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Host Room Management Bottom Sheet / Modal */}
+      {roomMenuOpen && isHost && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4"
+          onClick={() => setRoomMenuOpen(false)}
+        >
+          <div
+            className="w-full touch-pan-y overscroll-contain rounded-t-3xl border-t-2 border-x-2 border-white/20 bg-[#10131e]/96 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-sm sm:rounded-3xl sm:border-2 sm:pb-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25 sm:hidden" />
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sliders className="h-4 w-4 text-[#ffbe3d]" />
+                <h3 className="font-display text-base font-black text-white">
+                  {t('lobbyManageRoom')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRoomMenuOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setRoomMenuOpen(false);
+                  runLobbyAction(onUpdateVisibility(!room.isPublic));
+                }}
+                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl border border-white/15 bg-white/[0.05] px-4 text-sm font-bold text-white hover:border-[#28d4f0]"
+              >
+                <span className="flex items-center gap-2.5">
+                  {room.isPublic ? (
+                    <Globe className="h-4 w-4 text-[#28d4f0]" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-[#ffbe3d]" />
+                  )}
+                  <span>{room.isPublic ? t('publicRoom') : t('privateRoom')}</span>
+                </span>
+                <span className="text-xs text-slate-400">
+                  {room.isPublic ? t('publicBadge') : t('privateBadge')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRoomMenuOpen(false);
+                  setPasswordDraft('');
+                  setPasswordError(null);
+                  setPasswordModalOpen(true);
+                }}
+                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl border border-white/15 bg-white/[0.05] px-4 text-sm font-bold text-white hover:border-[#ffbe3d]"
+              >
+                <span className="flex items-center gap-2.5">
+                  <KeyRound className="h-4 w-4 text-[#ffbe3d]" />
+                  <span>{t('setPasswordBtn')}</span>
+                </span>
+                {room.hasPassword && (
+                  <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-200">
+                    {t('passwordLockedBadge')}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRoomMenuOpen(false);
+                  setConfirmCloseOpen(true);
+                }}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-red-400/40 bg-red-500/15 text-sm font-bold text-red-200 hover:bg-red-500/25"
+              >
+                <XOctagon className="h-4 w-4" />
+                <span>{t('closeRoomBtn')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <QrModal
         open={qrOpen}

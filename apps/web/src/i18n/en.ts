@@ -693,4 +693,7 @@ export const en: TranslationDict = {
   settingsMasterSound: 'Master Sound',
   tabCreateRoom: 'Create Room',
   tabJoinCode: 'Join by Code',
+  lobbyManageRoom: 'Manage',
+  lobbyMobileTabPlayers: 'Players',
+  lobbyMobileTabRules: 'Rules',
 };

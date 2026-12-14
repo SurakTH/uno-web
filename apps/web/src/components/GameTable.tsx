@@ -482,7 +482,7 @@ export function GameTable({
       {/* 4-Edge Unmistakable Golden / Urgent Turn Frame */}
       {isMyTurn && game.phase !== 'finished' && (
         <div
-          className={`pointer-events-none fixed inset-0 z-30 ${
+          className={`pointer-events-none absolute inset-0 z-30 ${
             secondsLeft !== null && secondsLeft <= 5 ? 'turn-frame-urgent' : 'turn-frame-gold'
           }`}
           aria-hidden="true"

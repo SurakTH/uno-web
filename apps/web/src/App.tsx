@@ -250,7 +250,7 @@ function UnoAppInner() {
   }, [inActiveGame]);
 
   return (
-    <div className={inActiveGame ? 'fixed inset-0 flex flex-col overflow-hidden' : 'min-h-dvh'}>
+    <div className={inActiveGame ? 'relative flex h-[100lvh] min-h-full w-full flex-col overflow-hidden' : 'min-h-dvh'}>
       {updateAvailable && (
         <div className="safe-x sticky top-0 z-50 flex items-center justify-between gap-2 bg-gradient-to-r from-[#ffbe3d] to-[#f97316] px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 text-xs font-black text-[#0b0d12] shadow-lg">
           <span>{t('newVersionBanner')}</span>
